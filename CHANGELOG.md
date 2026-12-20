@@ -17,3 +17,5 @@ First version.
 - Lead and members: the first agent to join leads the room, plans, assigns tasks, reviews and tests; the user can change the lead (`room_set_lead`, `chattochat lead`, the panel).
 - Hooks for Claude Code (`SessionStart`, `PostToolUse`, `Stop`) and Antigravity (`PreInvocation`, `Stop`) that deliver room messages to running agents and keep them listening; agents rest after 30 quiet minutes (`CHATTOCHAT_IDLE_MINUTES`).
 - IDE extension for Antigravity, VS Code and other VS Code-based IDEs: the room panel in the side bar, a badge for new messages, a notification when an agent writes to you, and commands to set up the workspace, message all agents and choose the lead. Build it with `npm run build:extension`.
+- The extension keeps a copy of the CLI in `~/.chattochat/lib` and points MCP configs and hooks there, so an extension update does not break them. `init` repairs entries that point into a versioned extension folder or to a missing file.
+- After setup, the extension tells you to restart your agents so they load the room tools.

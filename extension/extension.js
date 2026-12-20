@@ -5,6 +5,7 @@
 const vscode = require('vscode');
 const crypto = require('node:crypto');
 const fs = require('node:fs');
+const os = require('node:os');
 const path = require('node:path');
 const { pathToFileURL } = require('node:url');
 
@@ -145,6 +146,40 @@ class Room {
   dispose() { clearInterval(this.timer); }
 }
 
+// ---------- stable copy of the CLI ----------
+
+// MCP configs and hooks must not point into this extension's folder: its name
+// carries the version and the folder is deleted on update. Keep a copy of the
+// CLI at ~/.chattochat/lib and point everything there instead.
+const STABLE = path.join(os.homedir(), '.chattochat', 'lib');
+const STABLE_BIN = path.join(STABLE, 'bin', 'chattochat.js');
+
+function treeHash(dir) {
+  const h = crypto.createHash('sha1');
+  (function walk(d, rel) {
+    for (const e of fs.readdirSync(d, { withFileTypes: true }).sort((a, b) => a.name.localeCompare(b.name))) {
+      const p = path.join(d, e.name), r = `${rel}/${e.name}`;
+      if (e.isDirectory()) walk(p, r);
+      else if (e.name !== '.hash') { h.update(r); h.update(fs.readFileSync(p)); }
+    }
+  })(dir, '');
+  return h.digest('hex');
+}
+
+function installStableCopy() {
+  const src = path.join(ctx.extensionPath, 'lib');
+  const hash = treeHash(src);
+  try { if (fs.readFileSync(path.join(STABLE, '.hash'), 'utf8') === hash) return; } catch { /* not there yet */ }
+  const fresh = `${STABLE}.new`, old = `${STABLE}.old`;
+  fs.rmSync(fresh, { recursive: true, force: true });
+  fs.cpSync(src, fresh, { recursive: true });
+  fs.writeFileSync(path.join(fresh, '.hash'), hash);
+  fs.rmSync(old, { recursive: true, force: true });
+  if (fs.existsSync(STABLE)) fs.renameSync(STABLE, old);
+  fs.renameSync(fresh, STABLE);
+  fs.rmSync(old, { recursive: true, force: true });
+}
+
 // ---------- commands ----------
 
 function shq(s) { return `'${String(s).replace(/'/g, `'\\''`)}'`; }
@@ -155,13 +190,40 @@ async function setupWorkspace() {
   const folder = folders.length === 1 ? folders[0]
     : await vscode.window.showWorkspaceFolderPick({ placeHolder: vscode.l10n.t('Where should ChatToChat be set up?') });
   if (!folder) return;
-  const bin = path.join(ctx.extensionPath, 'lib', 'bin', 'chattochat.js');
+  try { installStableCopy(); } catch (e) { return vscode.window.showErrorMessage(e.message); }
   // Runs with the user's own Node.js, so the agents' MCP server and hooks use it too.
-  const steps = [`node ${shq(bin)} init`];
-  if (/antigravity/i.test(vscode.env.appName)) steps.push(`node ${shq(bin)} setup antigravity`);
+  const steps = [`node ${shq(STABLE_BIN)} init`];
+  if (/antigravity/i.test(vscode.env.appName)) steps.push(`node ${shq(STABLE_BIN)} setup antigravity`);
   const term = vscode.window.createTerminal({ name: 'ChatToChat', cwd: folder.uri.fsPath });
   term.show();
-  term.sendText(steps.join(' && '));
+  const code = await runInTerminal(term, steps.join(' && '));
+  if (code !== undefined && code !== 0) {
+    return vscode.window.showErrorMessage(vscode.l10n.t('ChatToChat setup failed. See the ChatToChat terminal. Is Node.js 18 or newer installed?'));
+  }
+  vscode.window.showInformationMessage(
+    vscode.l10n.t('ChatToChat is set up. Now restart your agents (close and reopen them, or start a new chat) so they get the room tools. Then tell the first agent: "join the room".'),
+    { modal: true },
+  );
+}
+
+/** Run a command in the terminal; resolves with its exit code when the IDE can tell, else undefined. */
+function runInTerminal(term, command) {
+  return new Promise((resolve) => {
+    const run = (si) => {
+      const exec = si.executeCommand(command);
+      const sub = vscode.window.onDidEndTerminalShellExecution?.((e) => {
+        if (e.execution === exec) { sub.dispose(); resolve(e.exitCode); }
+      });
+      if (!sub) resolve(undefined);
+    };
+    if (term.shellIntegration) return run(term.shellIntegration);
+    if (!vscode.window.onDidChangeTerminalShellIntegration) { term.sendText(command); return resolve(undefined); }
+    const wait = vscode.window.onDidChangeTerminalShellIntegration((e) => {
+      if (e.terminal === term) { wait.dispose(); clearTimeout(timer); run(e.shellIntegration); }
+    });
+    // No shell integration (some shells): just type the command.
+    const timer = setTimeout(() => { wait.dispose(); term.sendText(command); setTimeout(() => resolve(undefined), 4000); }, 4000);
+  });
 }
 
 async function pickMember(placeHolder) {
@@ -194,6 +256,7 @@ async function messageAll() {
 async function activate(context) {
   ctx = context;
   await loadCore();
+  try { installStableCopy(); } catch { /* retried by the setup command */ }
   const room = new Room();
   context.subscriptions.push(
     vscode.window.registerWebviewViewProvider(VIEW, room, { webviewOptions: { retainContextWhenHidden: true } }),

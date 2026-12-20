@@ -9,6 +9,9 @@ import * as store from '../src/store.js';
 import { startServer } from '../src/web.js';
 import * as panel from '../src/panel.js';
 
+// Never touch the real Claude Code settings from tests.
+process.env.CHATTOCHAT_NO_CLAUDE_CLI = '1';
+
 const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
 const BIN = path.join(ROOT, 'bin', 'chattochat.js');
 
@@ -271,4 +274,21 @@ test('panel actions (used by the IDE extension) act as the user and reject bad i
   assert.equal(panel.snapshot(root, s.messages.at(-1).n).messages.length, 1);
   assert.throws(() => panel.act(root, 'lead', { name: 'nobody' }), /not in the room/);
   assert.throws(() => panel.act(root, 'delete', {}), /unknown action/);
+});
+
+test('init repairs MCP entries and hooks that point into a versioned extension folder', () => {
+  const root = tmpProject();
+  const old = '/x/.antigravity-ide/extensions/chattochat.chattochat-0.0.9/lib/bin/chattochat.js';
+  fs.writeFileSync(path.join(root, '.mcp.json'), JSON.stringify({ mcpServers: { chattochat: { command: 'node', args: [old, 'mcp'] }, other: { command: 'keep' } } }));
+  fs.mkdirSync(path.join(root, '.agents'), { recursive: true });
+  fs.writeFileSync(path.join(root, '.agents', 'hooks.json'), JSON.stringify({ chattochat: { Stop: [{ type: 'command', command: `node ${old} hook antigravity` }] } }));
+  execFileSync(process.execPath, [BIN, 'init'], { cwd: root, stdio: 'ignore' });
+  const mcp = JSON.parse(fs.readFileSync(path.join(root, '.mcp.json'), 'utf8')).mcpServers;
+  assert.equal(mcp.other.command, 'keep');
+  assert.equal(mcp.chattochat.args[0], BIN);
+  assert.ok(fs.readFileSync(path.join(root, '.agents', 'hooks.json'), 'utf8').includes(BIN));
+  // A healthy entry is left alone.
+  const before = fs.readFileSync(path.join(root, '.mcp.json'), 'utf8');
+  execFileSync(process.execPath, [BIN, 'init'], { cwd: root, stdio: 'ignore' });
+  assert.equal(fs.readFileSync(path.join(root, '.mcp.json'), 'utf8'), before);
 });

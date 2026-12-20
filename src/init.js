@@ -62,6 +62,13 @@ export function putBlock(file, body, label, force = false) {
   ok(`appended to ${label}`);
 }
 
+// An entry of ours needs rewriting when it launches a chattochat.js that is
+// gone, or one inside a versioned IDE extension folder (gone after an update).
+const OUR_JS = /[^\s'"]*chattochat\.js/g;
+export function isStale(text) {
+  return (String(text).match(OUR_JS) || []).some((p) => /[\\/]extensions[\\/][^\\/]*chattochat-\d/.test(p) || (path.isAbsolute(p) && !fs.existsSync(p)));
+}
+
 function readJsonFile(file) {
   if (!fs.existsSync(file)) return {};
   const txt = fs.readFileSync(file, 'utf8').replace(/^\uFEFF/, '').trim();
@@ -75,11 +82,44 @@ export function addJsonServer(file, key, label, entry = mcpEntry(), force = fals
   let data;
   try { data = readJsonFile(file); } catch (e) { return warn(e.message); }
   data[key] ??= {};
-  if (data[key]['chattochat'] && !force) return skip(`${label} already lists chattochat`);
+  const cur = data[key]['chattochat'];
+  const stale = cur && isStale(JSON.stringify(cur));
+  if (cur && !force && !stale) return skip(`${label} already lists chattochat`);
   data[key]['chattochat'] = entry;
+  if (stale) { fs.writeFileSync(file, JSON.stringify(data, null, 2) + '\n'); return ok(`${label}: updated the chattochat path`); }
   fs.mkdirSync(path.dirname(file), { recursive: true });
   fs.writeFileSync(file, JSON.stringify(data, null, 2) + '\n');
   ok(`${label}: registered the chattochat MCP server`);
+}
+
+/** Remove our server from a JSON config; delete the file if nothing else is left in it. */
+function removeJsonServer(file, key) {
+  let data;
+  try { data = readJsonFile(file); } catch { return; }
+  if (!data[key]?.chattochat) return;
+  delete data[key].chattochat;
+  if (!Object.keys(data[key]).length) delete data[key];
+  if (!Object.keys(data).length) fs.rmSync(file);
+  else fs.writeFileSync(file, JSON.stringify(data, null, 2) + '\n');
+}
+
+/**
+ * Register the server for Claude Code in this project through its own CLI
+ * ("local" scope, kept in ~/.claude.json). Unlike a .mcp.json entry, it needs
+ * no approval click, which the IDE panels often never show. Returns false
+ * when the claude CLI is not available.
+ */
+function addClaudeLocal(root) {
+  if (process.env.CHATTOCHAT_NO_CLAUDE_CLI) return false;
+  const { command, args } = serverCommand();
+  const run = (a) => execFileSync('claude', a, { cwd: root, stdio: 'ignore', timeout: 30_000 });
+  try { run(['--version']); } catch { return false; }
+  try { run(['mcp', 'remove', '--scope', 'local', 'chattochat']); } catch { /* was not there */ }
+  try { run(['mcp', 'add', '--scope', 'local', 'chattochat', '--', command, ...args]); }
+  catch { warn('could not register chattochat with the claude CLI; using .mcp.json instead'); return false; }
+  removeJsonServer(path.join(root, '.mcp.json'), 'mcpServers');
+  ok('Claude Code: registered chattochat for this project (no approval needed)');
+  return true;
 }
 
 const SESSION_HOOK = 'd="${CLAUDE_PROJECT_DIR:-.}"; [ -f "$d/.brain/STATE.md" ] || exit 0; '
@@ -108,7 +148,7 @@ function addClaudeHooks(root, force) {
   const hooks = (data.hooks ??= {});
   const ours = (g) => (g.hooks || []).some((h) => String(h.command || '').includes('chattochat'));
   const already = ['SessionStart', 'PostToolUse', 'Stop'].every((ev) => (hooks[ev] || []).some(ours));
-  if (already && !force) return skip('.claude/settings.json hooks already set up');
+  if (already && !force && !isStale(JSON.stringify(hooks))) return skip('.claude/settings.json hooks already set up');
   const live = serverCommand().portable === false;
   hooks.SessionStart = upsert(hooks.SessionStart || [], { hooks: [{ type: 'command', command: SESSION_HOOK, timeout: 10 }] }, ours);
   hooks.Stop = upsert(hooks.Stop || [], { hooks: [{ type: 'command', command: hookCommand('claude'), timeout: 30 }] }, ours);
@@ -123,7 +163,7 @@ function addAntigravityHooks(root, force) {
   const file = path.join(root, '.agents', 'hooks.json');
   let data;
   try { data = readJsonFile(file); } catch (e) { return warn(e.message); }
-  if (data.chattochat && !force) return skip('.agents/hooks.json already set up');
+  if (data.chattochat && !force && !isStale(JSON.stringify(data.chattochat))) return skip('.agents/hooks.json already set up');
   const live = serverCommand().portable === false;
   data.chattochat = {
     Stop: [{ type: 'command', command: hookCommand('antigravity'), timeout: 30 }],
@@ -175,7 +215,7 @@ export function init({ cwd = process.cwd(), force = false, mcp = true, hooks = t
 
   // 3. project-level MCP registration for clients that support it
   if (mcp) {
-    addJsonServer(path.join(root, '.mcp.json'), 'mcpServers', '.mcp.json (Claude Code)', mcpEntry(), force);
+    if (!addClaudeLocal(root)) addJsonServer(path.join(root, '.mcp.json'), 'mcpServers', '.mcp.json (Claude Code)', mcpEntry(), force);
     addJsonServer(path.join(root, '.cursor', 'mcp.json'), 'mcpServers', '.cursor/mcp.json (Cursor)', mcpEntry(), force);
     addJsonServer(path.join(root, '.gemini', 'settings.json'), 'mcpServers', '.gemini/settings.json (Gemini CLI)', mcpEntry(), force);
     addJsonServer(path.join(root, '.vscode', 'mcp.json'), 'servers', '.vscode/mcp.json (VS Code / Copilot)', mcpEntry({ type: 'stdio' }), force);
