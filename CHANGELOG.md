@@ -14,3 +14,6 @@ First version.
 - MCP server with room tools: join, post, inbox, wait, status, task board and advisory file locks.
 - Local room panel (`ui`) with chat, task board and project state, in English and Turkish.
 - `status` and `say` commands for the terminal.
+- Lead and members: the first agent to join leads the room, plans, assigns tasks, reviews and tests; the user can change the lead (`room_set_lead`, `chattochat lead`, the panel).
+- Hooks for Claude Code (`SessionStart`, `PostToolUse`, `Stop`) and Antigravity (`PreInvocation`, `Stop`) that deliver room messages to running agents and keep them listening; agents rest after 30 quiet minutes (`CHATTOCHAT_IDLE_MINUTES`).
+- IDE extension for Antigravity, VS Code and other VS Code-based IDEs: the room panel in the side bar, a badge for new messages, a notification when an agent writes to you, and commands to set up the workspace, message all agents and choose the lead. Build it with `npm run build:extension`.

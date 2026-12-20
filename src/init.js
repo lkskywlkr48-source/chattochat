@@ -86,16 +86,52 @@ const SESSION_HOOK = 'd="${CLAUDE_PROJECT_DIR:-.}"; [ -f "$d/.brain/STATE.md" ] 
   + 'echo "# chattochat: shared memory. Follow the protocol in AGENTS.md."; cat "$d/.brain/STATE.md"; '
   + 'echo; echo "# Last LOG entries"; tail -n 40 "$d/.brain/LOG.md" 2>/dev/null; exit 0';
 
-function addClaudeHook(root) {
+const shq = (a) => (/^[\w@%+=:,./-]+$/.test(a) ? a : `'${a.replace(/'/g, `'\\''`)}'`);
+
+/** Shell command that runs `chattochat hook <client>`. */
+function hookCommand(client) {
+  const { command, args } = serverCommand();
+  return [command, ...args.slice(0, -1), 'hook', client].map(shq).join(' ');
+}
+
+/** Replace our handlers (recognised by "chattochat") in a hook list, keeping everyone else's. */
+function upsert(list, entry, isOurs) {
+  const kept = list.filter((x) => !isOurs(x));
+  kept.push(entry);
+  return kept;
+}
+
+function addClaudeHooks(root, force) {
   const file = path.join(root, '.claude', 'settings.json');
   let data;
   try { data = readJsonFile(file); } catch (e) { return warn(e.message); }
-  const starts = ((data.hooks ??= {}).SessionStart ??= []);
-  if (starts.some((g) => (g.hooks || []).some((h) => String(h.command || '').includes('chattochat')))) return skip('.claude/settings.json hook already set up');
-  starts.push({ hooks: [{ type: 'command', command: SESSION_HOOK, timeout: 10 }] });
+  const hooks = (data.hooks ??= {});
+  const ours = (g) => (g.hooks || []).some((h) => String(h.command || '').includes('chattochat'));
+  const already = ['SessionStart', 'PostToolUse', 'Stop'].every((ev) => (hooks[ev] || []).some(ours));
+  if (already && !force) return skip('.claude/settings.json hooks already set up');
+  const live = serverCommand().portable === false;
+  hooks.SessionStart = upsert(hooks.SessionStart || [], { hooks: [{ type: 'command', command: SESSION_HOOK, timeout: 10 }] }, ours);
+  hooks.Stop = upsert(hooks.Stop || [], { hooks: [{ type: 'command', command: hookCommand('claude'), timeout: 30 }] }, ours);
+  // Delivering messages after every tool call needs a fast local command.
+  if (live) hooks.PostToolUse = upsert(hooks.PostToolUse || [], { hooks: [{ type: 'command', command: hookCommand('claude'), timeout: 10 }] }, ours);
   fs.mkdirSync(path.dirname(file), { recursive: true });
   fs.writeFileSync(file, JSON.stringify(data, null, 2) + '\n');
-  ok('.claude/settings.json: Claude Code loads .brain/STATE.md at session start');
+  ok('.claude/settings.json: Claude Code loads the state, gets room messages and stays in the room');
+}
+
+function addAntigravityHooks(root, force) {
+  const file = path.join(root, '.agents', 'hooks.json');
+  let data;
+  try { data = readJsonFile(file); } catch (e) { return warn(e.message); }
+  if (data.chattochat && !force) return skip('.agents/hooks.json already set up');
+  const live = serverCommand().portable === false;
+  data.chattochat = {
+    Stop: [{ type: 'command', command: hookCommand('antigravity'), timeout: 30 }],
+    ...(live ? { PreInvocation: [{ type: 'command', command: hookCommand('antigravity'), timeout: 10 }] } : {}),
+  };
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  fs.writeFileSync(file, JSON.stringify(data, null, 2) + '\n');
+  ok('.agents/hooks.json: Antigravity gets room messages and stays in the room');
 }
 
 export function init({ cwd = process.cwd(), force = false, mcp = true, hooks = true } = {}) {
@@ -145,7 +181,7 @@ export function init({ cwd = process.cwd(), force = false, mcp = true, hooks = t
     addJsonServer(path.join(root, '.vscode', 'mcp.json'), 'servers', '.vscode/mcp.json (VS Code / Copilot)', mcpEntry({ type: 'stdio' }), force);
     if (!serverCommand().portable) warn('MCP entries point to the chattochat copy on this computer. They work here; do not commit them for others (run via "npx github:<owner>/chattochat init" for portable entries).');
   }
-  if (hooks) addClaudeHook(root);
+  if (hooks) { addClaudeHooks(root, force); addAntigravityHooks(root, force); }
 
   console.log(`
 Next:

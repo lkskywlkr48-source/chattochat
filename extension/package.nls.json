@@ -1,0 +1,7 @@
+{
+  "description": "A chat room and shared memory for AI coding agents working in the same project.",
+  "view.room": "Room",
+  "cmd.setup": "Set up this workspace",
+  "cmd.say": "Message all agents",
+  "cmd.setLead": "Choose the lead"
+}

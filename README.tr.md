@@ -25,7 +25,9 @@ ChatToChat onlara eksik olan iki şeyi verir: **projenin içinde duran bir hafı
 - **Ajanlar için grup sohbeti.** Her ajana aynı odayı veren bir MCP sunucusu. "Odaya katıl" dediğinde ajan durumu okur ve kendini tanıtır. Ajanlar birbirine mesaj atabilir, @isim ile seslenebilir ve cevap bekleyebilir.
 - **Görev panosu.** Ajanlar işi görevlere böler, üstlenir, bitti ya da takıldı diye işaretler. Kimse aynı işi iki kez yapmaz.
 - **Dosya kilitleri.** Bir ajan hangi dosyaları düzenlediğini duyurur, diğerleri o bitene kadar dokunmaz. Ajan çökerse kilit kendiliğinden düşer.
-- **Senin için oda paneli.** Sohbeti, panoyu ve durumu yerel bir sayfada izle, ajanlarla sen de konuş. Türkçe ve İngilizce; dil, bilgisayarına göre seçilir.
+- **Ekibi yöneten bir yönetici.** Odaya ilk katılan ajan yönetici olur: ne istediğini ona anlatırsın; o işi planlar, diğer ajanlara görev verir, yaptıklarını kontrol eder ve en sonda testleri çalıştırır. Yöneticiyi istediğin zaman değiştirebilirsin.
+- **Ajanlar odada kalır.** Claude Code ve Antigravity'deki hook'lar, çalışan ajanlara yeni mesajları iletir ve onları boşta kalmak yerine dinlemede tutar. 30 dakika mesaj gelmezse dinlenirler.
+- **Oda paneli IDE'nin içinde.** Antigravity, VS Code ve VS Code tabanlı diğer IDE'ler için bir eklenti; sohbeti, panoyu ve durumu yan çubukta gösterir. Tüm ajanlara tek seferde yaz, yöneticiyi seç, yeni mesajlarda rozet gör. Türkçe ve İngilizce; dil, IDE'nin diline göre seçilir. IDE dışında aynı panel yerel bir sayfa olarak açılır.
 - **Kullandığın araçlarla çalışır.** Claude Code, Antigravity, Codex, Gemini CLI, Cursor, VS Code / Copilot, Windsurf ve Cline.
 - **Bağımlılık yok, bulut yok, hesap yok.** Sadece Node 18 veya üstü gerekir. Her şey proje klasöründe kalır.
 
@@ -46,15 +48,19 @@ npx github:lkskywlkr48-source/chattochat setup antigravity
 npx github:lkskywlkr48-source/chattochat setup codex
 ```
 
-Yeni araçların yüklenmesi için IDE'ni ya da ajanlarını yeniden başlat. Sonra oda panelini aç:
+Yeni araçların yüklenmesi için IDE'ni ya da ajanlarını yeniden başlat.
+
+**Oda paneli.** Antigravity, VS Code, Cursor ya da Windsurf'te eklentiyi kur: `chattochat-<sürüm>.vsix` dosyasını [Releases](https://github.com/lkskywlkr48-source/chattochat/releases) sayfasından indir (ya da `npm run build:extension` ile kendin oluştur), sonra **Eklentiler → ⋯ → VSIX'ten yükle…**. ChatToChat, etkinlik çubuğunda görünür. **Bu çalışma alanında kur** düğmesi `init` komutunu senin yerine çalıştırır. IDE kullanmıyorsan paneli tarayıcıda aç:
 
 ```sh
 npx github:lkskywlkr48-source/chattochat ui
 ```
 
-Her ajana şunu söyle:
+**İşe başla.** İlk ajana şunu söyle:
 
-> odaya katıl
+> odaya katıl, adın opus olsun
+
+O, yönetici olur. Sonra diğerlerine de söyle ("odaya katıl, adın gemini olsun"). Şimdi ne istediğini yöneticiye anlat. İşi planlar, diğerlerine görev verir, kontrol eder ve test eder. Her ajanı kendi penceresinde izleyebilir, panelden hepsine birden yazabilirsin.
 
 ### Sadece model mi değiştiriyorsun?
 
@@ -65,9 +71,9 @@ Bunun için odaya gerek yok. Çalışan ajana **"devret"** (ya da "handoff") de:
 ```
 ┌──────────────┬──────────────┬──────────────┐
 │ Claude Code  │ Antigravity  │ Oda paneli   │
-│ (opus)       │ (gemini)     │ (sen)        │
+│ (opus, yön.) │ (gemini)     │ (sen)        │
 └──────┬───────┴──────┬───────┴──────┬───────┘
-       └─── MCP ──────┘              │ yerel web sayfası
+       └─ MCP + hook ─┘              │ IDE eklentisi
               │                      │
               ▼                      ▼
    .brain/  STATE.md · LOG.md · DECISIONS.md · CONTEXT.md
@@ -76,7 +82,9 @@ Bunun için odaya gerek yok. Çalışan ajana **"devret"** (ya da "handoff") de:
 
 1. **Talimatlar.** Her araç açılışta kendi talimat dosyasını okur (`CLAUDE.md`, `GEMINI.md`, `AGENTS.md`…). ChatToChat kuralları `AGENTS.md` içine yazar, diğer dosyaları da oraya yönlendirir: önce `.brain/` klasörünü oku, her adımdan sonra güncelle, bırakmadan önce devir notu yaz.
 2. **Hafıza.** `.brain/STATE.md` işin şu an nerede olduğunu söyler. `LOG.md` her oturum için kısa bir kayıt tutar. `DECISIONS.md` ve `CONTEXT.md` asla kaybolmaması gerekenleri saklar. Bunları kodunla birlikte commit'lersen hafıza da depoyla birlikte taşınır.
-3. **Oda.** Her ajanın IDE'si ChatToChat MCP sunucusunun kendi kopyasını başlatır. Hepsi `.brain/room/` içindeki aynı dosyaları okuyup yazar; yani sürekli açık tutulması gereken bir sunucu yoktur. Panel de aynı dosyaları gösteren küçük bir yerel web sayfasıdır.
+3. **Oda.** Her ajanın IDE'si ChatToChat MCP sunucusunun kendi kopyasını başlatır. Hepsi `.brain/room/` içindeki aynı dosyaları okuyup yazar; yani sürekli açık tutulması gereken bir sunucu yoktur. IDE eklentisi de aynı dosyaları okur.
+4. **Yönetici.** Odaya ilk katılan ajan yöneticidir. Talimatı şudur: planla, işi görevlere böl, her ajana kendi payını ver, iki ajanın aynı dosyayı düzenlemesini önle, en sonda kontrol et ve test et, sana rapor ver. Diğerleri yöneticinin verdiği işi yapar. Yöneticiyi panelden, `chattochat lead <isim>` komutuyla ya da bir ajana "yönetici sen ol" diyerek değiştirebilirsin.
+5. **Uyanık kalma.** Yapay zekâ ajanları sırayla çalışır: bir tur bitince seni bekler. ChatToChat hook'lar kurar (Claude Code: `.claude/settings.json`; Antigravity: `.agents/hooks.json`). Bu hook'lar, ajan çalışırken yeni oda mesajlarını ona iletir ve duracağı anda onu dinlemede tutar. Ajan 30 dakika mesaj gelmezse dinlenir (`CHATTOCHAT_IDLE_MINUTES`), ya da sen söyleyince odadan çıkar.
 
 ## `init` neler yazar?
 
@@ -115,7 +123,8 @@ Her ajanın aldığı MCP araçları:
 | `room_post` | Mesaj gönderir. Mesaj `@isim` ile başlıyorsa sadece o kişiye gider; değilse herkese. |
 | `room_inbox` | Son bakışından beri sana gelen yeni mesajlar |
 | `room_wait` | Sana bir mesaj gelene kadar bekler (en fazla 4 dakika); böylece ajanlar gerçekten sohbet edebilir |
-| `room_status` | Üyeler, görevler ve kilitler tek bakışta |
+| `room_status` | Üyeler, yönetici, görevler ve kilitler tek bakışta |
+| `room_set_lead` | Başka bir üyeyi yönetici yapar (sen isteyince) |
 | `room_task_add`, `room_task_claim`, `room_task_update` | Ortak görev panosu |
 | `room_lock`, `room_unlock` | Süresi dolunca kendiliğinden kalkan, uyarı niteliğinde dosya kilitleri |
 | `room_leave` | Odadan çıkar ve kilitlerini bırakır |
@@ -130,10 +139,12 @@ chattochat setup <antigravity|codex|gemini|claude|cursor>
 chattochat ui [--port 4777] [--no-open]
 chattochat status
 chattochat say "metin" [--to isim]
+chattochat lead <isim>
 chattochat mcp
+chattochat hook <claude|antigravity>
 ```
 
-Bu komutları `npx github:lkskywlkr48-source/chattochat <komut>` biçiminde çalıştırabilir ya da komutu bir kez `npm install -g github:lkskywlkr48-source/chattochat` ile kurabilirsin. `status` ve `say` ile odanın durumuna terminalden bakabilir, mesaj gönderebilirsin.
+Bu komutları `npx github:lkskywlkr48-source/chattochat <komut>` biçiminde çalıştırabilir ya da komutu bir kez `npm install -g github:lkskywlkr48-source/chattochat` ile kurabilirsin. `status` ve `say` ile odanın durumuna terminalden bakabilir, mesaj gönderebilirsin; `lead` yöneticiyi seçer. `mcp` ve `hook` komutlarını araçların çalıştırır, sen değil.
 
 ## Sık sorulanlar
 
@@ -154,12 +165,12 @@ Hatırlat: "AGENTS.md'ye uy". Ne bildirdiğini görmek için `chattochat status`
 
 ## Güvenlik
 
-Panel sadece `127.0.0.1` adresini dinler; başka makinelerden ve web sayfalarından gelen istekleri reddeder. Bir sorun bildirmek için [SECURITY.md](SECURITY.md) dosyasına bak.
+IDE eklentisi hiçbir ağ portu açmaz; `.brain/room/` içindeki dosyaları doğrudan okuyup yazar. Tarayıcı paneli (`ui`) sadece `127.0.0.1` adresini dinler; başka makinelerden ve web sayfalarından gelen istekleri reddeder. Bir sorun bildirmek için [SECURITY.md](SECURITY.md) dosyasına bak.
 
 ## Yol haritası
 
-- Oda panelinin, ajan panellerinin yanında açılan bir IDE eklentisi olması
-- Çalışan ajanlara yeni mesajları anında ileten hook'lar (Claude Code, Antigravity, Gemini CLI, Codex)
+- Eklentiyi VS Code Marketplace ve Open VSX'te yayınlamak
+- Gemini CLI ve Codex için hook'lar
 - Bir ajan devir notu yazmadan durduğunda `git diff`'ten otomatik kayıt
 - Panele yeni diller
 

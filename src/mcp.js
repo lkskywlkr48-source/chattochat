@@ -5,6 +5,7 @@ import path from 'node:path';
 import readline from 'node:readline';
 import * as store from './store.js';
 import { VERSION } from './version.js';
+import { hostPid } from './host.js';
 
 const SUPPORTED = ['2025-06-18', '2025-03-26', '2024-11-05'];
 const session = { root: null, name: null };
@@ -39,9 +40,9 @@ const TOOLS = [
   },
   {
     name: 'room_wait',
-    description: 'Wait until a new message for you arrives (or the timeout passes), then return it. Use when you are blocked on someone else or have finished your tasks and the user wants you to stay available.',
+    description: 'Listen for new messages for you; returns as soon as one arrives, or after the timeout. While you are in the room, call it whenever you have nothing else to do, so others and the user can reach you. If this call times out in your tool, use fewer seconds.',
     inputSchema: { type: 'object', properties: {
-      seconds: { type: 'number', description: 'How long to wait, 5-240. Default 45.' },
+      seconds: { type: 'number', description: 'How long to wait, 5-240. Default 180.' },
     } },
   },
   {
@@ -50,8 +51,13 @@ const TOOLS = [
     inputSchema: { type: 'object', properties: {} },
   },
   {
+    name: 'room_set_lead',
+    description: 'Make a member the room lead (the one who plans, assigns tasks, reviews and tests). Only call this when the user asks for it, e.g. "you are the lead" / "sen yönetici ol".',
+    inputSchema: { type: 'object', properties: { name: str('Member to lead; omit to make yourself the lead.') } },
+  },
+  {
     name: 'room_task_add',
-    description: 'Add a task to the shared task board, optionally assigned to someone. Use it to split work.',
+    description: 'Add a task to the shared task board and assign it to a member (the assignee is notified). The lead uses this to hand out work: give a clear goal, the files involved and how to check it is done.',
     inputSchema: { type: 'object', properties: {
       title: str('Short task title.'), details: str('What "done" means, relevant files.'), assignee: str('Optional member name.'),
     }, required: ['title'] },
@@ -118,9 +124,24 @@ function fmtTasks(tasks) {
   return live.map((t) => `#${t.id} [${t.status}${t.owner ? ' · ' + t.owner : ''}] ${t.title}${t.note ? ` (note: ${t.note})` : ''}`).join('\n');
 }
 
-function fmtMembers(members) {
+function fmtMembers(members, lead) {
   if (!members.length) return '(nobody yet)';
-  return members.map((m) => `- ${m.name}${m.model ? ` (${m.model}${m.tool ? ', ' + m.tool : ''})` : ''}: ${m.active ? 'active' : 'away'}${m.role ? ` · ${m.role}` : ''}`).join('\n');
+  return members.map((m) => `- ${m.name}${m.name === lead ? ' [LEAD]' : ''}${m.model ? ` (${m.model}${m.tool ? ', ' + m.tool : ''})` : ''}: ${m.status === 'left' ? 'left' : m.active ? (m.activity || 'active') : 'away'}${m.role ? ` · ${m.role}` : ''}`).join('\n');
+}
+
+function roleText(name, lead) {
+  if (lead === name) {
+    return 'You are the LEAD of this room. The user tells you what they want; you own the result.\n'
+      + '- Plan the work and split it into tasks. Assign each task to a member with room_task_add (assignee), with a clear goal, the files involved and how to check it. Delegate the bulk of the work; keep coordination and integration for yourself.\n'
+      + '- Answer members\' questions and unblock them. Make sure two members never edit the same file at once.\n'
+      + '- When a member reports a task done, review the change. At the end run the tests / checks yourself and report the result to the user.\n'
+      + '- If nobody else is in the room yet, start the work yourself and hand out tasks when members join.';
+  }
+  return `${lead ? `"${lead}" leads this room.` : 'Nobody leads this room yet.'} You are a member.\n`
+    + '- Work on the tasks assigned to you (by the lead or the user). Do not start other work unless the lead asks.\n'
+    + '- When you finish, mark the task done with a short note: what changed and how you checked it. The lead is notified.\n'
+    + '- If you are stuck or something is unclear, ask the lead in the room.\n'
+    + '- When you have no task, call room_wait and wait for one.';
 }
 
 function fmtLocks(locks) {
@@ -143,22 +164,24 @@ function unreadNote() {
 const handlers = {
   room_join(a) {
     const root = resolveRoot(a.project_dir);
-    const { name, rejoined } = store.join(root, a.name, a);
+    const { name, rejoined } = store.join(root, a.name, { ...a, host: hostPid() });
     Object.assign(session, { root, name });
     const others = store.listMembers(root).filter((m) => m.name !== name);
     const recent = store.readMessages(root).slice(-15);
     const state = store.readBrainFile(root, 'STATE.md', 5000);
     const lastLog = store.readBrainFile(root, 'LOG.md', 100000).split(/\n(?=## )/).slice(-2).join('\n').trim();
-    const intro = rejoined ? '' : `\n\nTell the room you joined in one short message (room_post): who you are and what you will look at first.`;
+    const lead = store.getLead(root);
+    const intro = rejoined ? '' : `\n\nPost one short message (room_post) saying who you are${lead === name ? ' and that you lead the room' : ''}.`;
     return [
       `Joined the room as "${name}" in ${root}.`,
-      `\n## Members\n${fmtMembers(others)}`,
+      `\n## Your role\n${roleText(name, lead)}`,
+      `\n## Members\n${fmtMembers(others, lead)}`,
       `\n## Project state (.brain/STATE.md)\n${state || '(empty)'}`,
       lastLog.startsWith('## ') ? `\n## Last log entries (.brain/LOG.md)\n${lastLog.slice(-3000)}` : '',
       `\n## Tasks\n${fmtTasks(store.listTasks(root))}`,
       `\n## File locks\n${fmtLocks(store.listLocks(root))}`,
       `\n## Recent messages\n${fmtMessages(recent)}`,
-      `\n## How to work here\n- Follow "agent-brain protocol" and "Room etiquette" in AGENTS.md.\n- Claim a task before working on it; lock files before editing shared ones.\n- Check room_inbox after each step; when blocked, ask with room_post and room_wait.`,
+      `\n## How to work here\n- Follow "agent-brain protocol" and "Room etiquette" in AGENTS.md.\n- Claim a task before working on it; lock files before editing shared ones.\n- Stay in the room: when you have nothing to do, call room_wait instead of ending your turn. Leave only when the user tells you to (room_leave).`,
       intro,
     ].filter(Boolean).join('\n');
   },
@@ -174,27 +197,38 @@ const handlers = {
   },
   async room_wait(a) {
     const s = requireJoined();
-    const secs = Math.min(Math.max(Number(a.seconds) || 45, 5), 240);
+    const secs = Math.min(Math.max(Number(a.seconds) || 180, 5), 240);
     const until = Date.now() + secs * 1000;
     let size = -1;
-    while (Date.now() < until) {
-      const now = store.messagesSize(s.root);
-      if (now !== size) {
-        size = now;
-        if (store.unreadCount(s.root, s.name)) return handlers.room_inbox();
+    store.setActivity(s.root, s.name, 'listening');
+    try {
+      while (Date.now() < until) {
+        const now = store.messagesSize(s.root);
+        if (now !== size) {
+          size = now;
+          if (store.unreadCount(s.root, s.name)) return handlers.room_inbox();
+        }
+        await new Promise((r) => setTimeout(r, 1000));
       }
-      await new Promise((r) => setTimeout(r, 1000));
+    } finally {
+      store.setActivity(s.root, s.name, 'working');
     }
-    return `No new messages in ${secs}s. Continue your work, or wait again if you are blocked.`;
+    return `No new messages in ${secs}s. If you still have nothing to do, call room_wait again.`;
   },
   room_status() {
     const s = requireJoined();
     return [
       `Room: ${s.root} · you are "${s.name}"`,
-      `\n## Members\n${fmtMembers(store.listMembers(s.root))}`,
+      `\n## Members\n${fmtMembers(store.listMembers(s.root), store.getLead(s.root))}`,
       `\n## Tasks\n${fmtTasks(store.listTasks(s.root))}`,
       `\n## File locks\n${fmtLocks(store.listLocks(s.root))}`,
     ].join('\n');
+  },
+  room_set_lead(a) {
+    const s = requireJoined();
+    const who = store.setLead(s.root, a.name || s.name, s.name);
+    store.post(s.root, { from: s.name, to: ['all'], text: `${who} now leads the room.` });
+    return `"${who}" is now the lead.${who === s.name ? '\n\n' + roleText(who, who) : ''}`;
   },
   room_task_add(a) {
     const s = requireJoined();
@@ -211,7 +245,9 @@ const handlers = {
     const s = requireJoined();
     const t = store.updateTask(s.root, s.name, a.id, a);
     if (a.status === 'done' || a.status === 'blocked') {
-      store.post(s.root, { from: s.name, to: ['all'], text: `Task #${t.id} ${a.status}: ${t.title}${a.note ? ` (${a.note})` : ''}` });
+      const lead = store.getLead(s.root);
+      const to = lead && lead !== s.name ? [lead] : ['all'];
+      store.post(s.root, { from: s.name, to, text: `Task #${t.id} ${a.status}: ${t.title}${a.note ? ` (${a.note})` : ''}` });
     }
     return `Task #${t.id} is now ${t.status}.`;
   },

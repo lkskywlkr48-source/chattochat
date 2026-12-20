@@ -21,6 +21,7 @@ usage: chattochat <command>
   status             print members, tasks, locks and the project state
   say "text" [--to name]
                      post to the room as the user
+  lead <name>        make a member the room lead
   mcp                run the MCP server (your AI clients start this themselves)
   version
 `;
@@ -34,6 +35,18 @@ async function main() {
     case 'setup': {
       const { setup } = await import('../src/init.js');
       return setup(rest.find((a) => !a.startsWith('-')), { force: flag('--force') });
+    }
+    case 'hook': {
+      const { runHook } = await import('../src/hook.js');
+      return runHook(rest[0] === 'antigravity' ? 'antigravity' : 'claude');
+    }
+    case 'lead': {
+      const store = await import('../src/store.js');
+      const root = requireRoot(store);
+      if (!rest[0]) return console.log(`lead: ${store.getLead(root) || '(none)'}`);
+      const who = store.setLead(root, rest[0], 'user');
+      store.post(root, { from: 'user', to: ['all'], text: `${who} now leads the room.` });
+      return console.log(`${who} now leads the room`);
     }
     case 'mcp': {
       const { runMcp } = await import('../src/mcp.js');
@@ -54,7 +67,7 @@ async function main() {
       const members = store.listMembers(root);
       const tasks = store.listTasks(root).filter((t) => t.status !== 'done');
       const locks = store.listLocks(root);
-      console.log(`Room: ${root}\n`);
+      console.log(`Room: ${root}\nLead: ${store.getLead(root) || '(none)'}\n`);
       console.log('Members:', members.length ? '' : '(none)');
       for (const m of members) console.log(`  ${m.active ? '\u25cf' : '\u25cb'} ${m.name}  ${[m.model, m.tool].filter(Boolean).join(' \u00b7 ')}`);
       console.log('\nOpen tasks:', tasks.length ? '' : '(none)');

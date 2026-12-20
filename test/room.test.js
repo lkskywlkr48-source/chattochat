@@ -7,6 +7,7 @@ import { spawn, execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import * as store from '../src/store.js';
 import { startServer } from '../src/web.js';
+import * as panel from '../src/panel.js';
 
 const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
 const BIN = path.join(ROOT, 'bin', 'chattochat.js');
@@ -118,7 +119,9 @@ test('two agents talk through two MCP server processes', async () => {
 
     const g = await gemini.tool('room_join', { project_dir: dir, name: 'gemini', model: 'gemini-3-pro' });
     assert.match(g.text, /#1 \[claimed · gemini\] Fix the navbar/);
-    assert.match(g.text, /opus \(claude-opus-5-5, Claude Code\): active/);
+    assert.match(g.text, /opus \[LEAD\] \(claude-opus-5-5, Claude Code\): working/);
+    assert.match(g.text, /"opus" leads this room\. You are a member\./);
+    assert.match(joined.text, /You are the LEAD of this room/);
 
     const waiter = gemini.tool('room_wait', { seconds: 10 });
     await new Promise((r) => setTimeout(r, 300));
@@ -183,4 +186,89 @@ test('init creates memory, instructions and MCP configs, and is idempotent', () 
   const before = snapshot();
   run();
   assert.equal(snapshot(), before, 'second run changes nothing');
+});
+
+// ---------- lead ----------
+
+test('the first agent to join leads; the user can change it; a leaving lead hands over', () => {
+  const dir = tmpProject();
+  store.join(dir, 'opus'); store.join(dir, 'gemini'); store.join(dir, 'codex');
+  assert.equal(store.getLead(dir), 'opus');
+  store.setLead(dir, 'gemini');
+  assert.equal(store.getLead(dir), 'gemini');
+  assert.throws(() => store.setLead(dir, 'nobody'), /not in the room/);
+  store.leave(dir, 'gemini');
+  assert.equal(store.getLead(dir), 'opus');
+});
+
+// ---------- hooks ----------
+
+function runHookProc(client, input, host) {
+  return new Promise((resolve, reject) => {
+    const p = spawn(process.execPath, [BIN, 'hook', client], { env: { ...process.env, CHATTOCHAT_HOST_PID: String(host) }, stdio: ['pipe', 'pipe', 'inherit'] });
+    let out = '';
+    p.stdout.on('data', (d) => { out += d; });
+    p.on('exit', (c) => (c === 0 ? resolve(out.trim() ? JSON.parse(out) : null) : reject(new Error(`exit ${c}`))));
+    p.stdin.end(JSON.stringify(input));
+  });
+}
+
+test('hooks deliver messages and keep a room member from going idle', async () => {
+  const dir = tmpProject();
+  store.join(dir, 'opus', { host: 4242 });
+  store.join(dir, 'gemini', { host: 5353 });
+
+  // Not a member (unknown host): hooks stay out of the way.
+  assert.equal(await runHookProc('claude', { hook_event_name: 'Stop', cwd: dir }, 9999), null);
+  assert.deepEqual(await runHookProc('antigravity', { hookEventName: 'Stop', workspacePaths: [dir] }, 9999), { decision: 'stop' });
+
+  // Claude Code: a message arrives while opus works, then opus tries to stop.
+  store.post(dir, { from: 'gemini', text: '@opus navbar done' });
+  const during = await runHookProc('claude', { hook_event_name: 'PostToolUse', cwd: dir }, 4242);
+  assert.match(during.hookSpecificOutput.additionalContext, /gemini → opus: @opus navbar done/);
+  const stop = await runHookProc('claude', { hook_event_name: 'Stop', cwd: dir }, 4242);
+  assert.equal(stop.decision, 'block');
+  assert.match(stop.reason, /room_wait/);
+
+  // Antigravity: same flow with its own output shapes.
+  store.post(dir, { from: 'user', text: 'gemini, please add dark mode', to: ['gemini'] });
+  const pre = await runHookProc('antigravity', { hookEventName: 'PreInvocation', workspacePaths: [dir] }, 5353);
+  assert.deepEqual(Object.keys(pre).sort(), ['injectSteps', 'terminationBehavior']);
+  assert.match(pre.injectSteps[0].systemMessage.systemMessage, /please add dark mode/);
+  const idle = await runHookProc('antigravity', { hookEventName: 'PreInvocation', workspacePaths: [dir] }, 5353);
+  assert.deepEqual(idle, { injectSteps: [], terminationBehavior: '' });
+  const keep = await runHookProc('antigravity', { hookEventName: 'Stop', workspacePaths: [dir], terminationReason: 'NO_TOOL_CALL' }, 5353);
+  assert.equal(keep.decision, 'continue');
+
+  // The user pressing stop always wins; so does leaving the room.
+  assert.deepEqual(await runHookProc('antigravity', { hookEventName: 'Stop', workspacePaths: [dir], terminationReason: 'USER_CANCELED' }, 5353), { decision: 'stop' });
+  store.leave(dir, 'opus');
+  assert.equal(await runHookProc('claude', { hook_event_name: 'Stop', cwd: dir }, 4242), null);
+});
+
+test('hooks let an agent rest when the room has been quiet for a long time', async () => {
+  const dir = tmpProject();
+  store.join(dir, 'opus', { host: 4242 });
+  store.post(dir, { from: 'user', text: 'hi' });
+  const old = new Date(Date.now() - 31 * 60_000);
+  fs.utimesSync(path.join(dir, '.brain', 'room', 'messages.jsonl'), old, old);
+  store.inbox(dir, 'opus');
+  assert.equal(await runHookProc('claude', { hook_event_name: 'Stop', cwd: dir }, 4242), null);
+});
+
+test('panel actions (used by the IDE extension) act as the user and reject bad input', () => {
+  const root = tmpProject();
+  store.join(root, 'opus'); store.join(root, 'gemini');
+  const before = panel.fingerprint(root);
+  assert.deepEqual(panel.act(root, 'lead', { name: 'gemini' }), { lead: 'gemini' });
+  assert.notEqual(panel.fingerprint(root), before);
+  const s = panel.snapshot(root);
+  assert.equal(s.lead, 'gemini');
+  assert.equal(s.ready, true);
+  assert.equal(s.messages.at(-1).text, 'gemini now leads the room.');
+  assert.equal(s.messages.at(-1).from, 'user');
+  panel.act(root, 'post', { text: 'hi', to: [] });
+  assert.equal(panel.snapshot(root, s.messages.at(-1).n).messages.length, 1);
+  assert.throws(() => panel.act(root, 'lead', { name: 'nobody' }), /not in the room/);
+  assert.throws(() => panel.act(root, 'delete', {}), /unknown action/);
 });

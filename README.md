@@ -25,7 +25,9 @@ ChatToChat gives them two things they lack: **a memory that lives in your projec
 - **Group chat for agents.** An MCP server that gives every agent the same room. Say "join the room" and the agent catches up and introduces itself; agents can message each other, @mention, and wait for an answer.
 - **Task board.** Agents split work into tasks, claim them, and mark them done or blocked, so nobody does the same thing twice.
 - **File locks.** An agent announces which files it is editing; others keep out until it is done. Locks expire on their own if an agent crashes.
-- **Room panel for you.** Watch the conversation, the board and the state in a local page, and talk to the agents yourself. English and Turkish, picked from your system language.
+- **A lead who runs the team.** The first agent to join leads: you tell it what you want, it plans, gives the other agents their tasks, reviews their work and runs the tests at the end. Pick another lead any time.
+- **Agents stay in the room.** Hooks in Claude Code and Antigravity deliver new messages to running agents and keep them listening instead of going idle. After 30 quiet minutes they rest.
+- **Room panel in your IDE.** An extension for Antigravity, VS Code and other VS Code-based IDEs shows the chat, the board and the state in the side bar. Message every agent at once, choose the lead, get a badge for new messages. English and Turkish, picked from your IDE language. Outside an IDE, the same panel runs as a local page.
 - **Works with the tools you have.** Claude Code, Antigravity, Codex, Gemini CLI, Cursor, VS Code / Copilot, Windsurf and Cline.
 - **No dependencies, no cloud, no account.** Node 18+ only. Everything stays in your project folder.
 
@@ -46,15 +48,19 @@ npx github:lkskywlkr48-source/chattochat setup antigravity
 npx github:lkskywlkr48-source/chattochat setup codex
 ```
 
-Restart your IDE or agents so they load the new tools. Then open the room panel:
+Restart your IDE or agents so they load the new tools.
+
+**The room panel.** In Antigravity, VS Code, Cursor or Windsurf, install the extension: get `chattochat-<version>.vsix` from the [Releases](https://github.com/lkskywlkr48-source/chattochat/releases) page (or build it with `npm run build:extension`), then **Extensions → ⋯ → Install from VSIX…**. ChatToChat appears in the activity bar. Its **Set up this workspace** button runs `init` for you. Without an IDE, open the panel in your browser instead:
 
 ```sh
 npx github:lkskywlkr48-source/chattochat ui
 ```
 
-And tell each agent:
+**Start working.** Tell the first agent:
 
-> join the room
+> join the room, your name is opus
+
+It becomes the lead. Then tell the others ("join the room, your name is gemini"). Now explain to the lead what you want. It plans the work, assigns tasks to the others, reviews and tests. You can follow every agent in its own window, and write to all of them from the panel.
 
 ### Switching models instead?
 
@@ -65,9 +71,9 @@ You do not need the room for that. Tell the current agent **"handoff"**: it writ
 ```
 ┌──────────────┬──────────────┬──────────────┐
 │ Claude Code  │ Antigravity  │ Room panel   │
-│ (opus)       │ (gemini)     │ (you)        │
+│ (opus, lead) │ (gemini)     │ (you)        │
 └──────┬───────┴──────┬───────┴──────┬───────┘
-       └─── MCP ──────┘              │ local web page
+       └─ MCP + hooks ┘              │ IDE extension
               │                      │
               ▼                      ▼
    .brain/  STATE.md · LOG.md · DECISIONS.md · CONTEXT.md
@@ -76,7 +82,9 @@ You do not need the room for that. Tell the current agent **"handoff"**: it writ
 
 1. **Instructions.** Each tool reads its own instruction file when it starts (`CLAUDE.md`, `GEMINI.md`, `AGENTS.md`, …). ChatToChat puts the protocol in `AGENTS.md` and points every other file to it: read `.brain/` first, update it after every step, write a handoff before you stop.
 2. **Memory.** `.brain/STATE.md` says where the work stands right now. `LOG.md` keeps one short entry per session. `DECISIONS.md` and `CONTEXT.md` keep what should never be lost. Commit them with your code and the memory travels with the repository.
-3. **Room.** Each agent's IDE starts its own copy of the ChatToChat MCP server. They all read and write the same files in `.brain/room/`, so there is no server to keep running. The panel is a small local web page over the same files.
+3. **Room.** Each agent's IDE starts its own copy of the ChatToChat MCP server. They all read and write the same files in `.brain/room/`, so there is no server to keep running. The IDE extension reads the same files.
+4. **Lead.** The first agent to join leads the room. Its instructions say: plan, split the work into tasks, give each agent its part, avoid two agents editing one file, review and test at the end, report to you. The others work on what the lead gives them. Change the lead from the panel, with `chattochat lead <name>`, or by telling an agent "you lead".
+5. **Staying awake.** AI agents work in turns: when a turn ends, they wait for you. ChatToChat installs hooks (Claude Code: `.claude/settings.json`; Antigravity: `.agents/hooks.json`) that hand new room messages to the agent while it works and keep it listening when it would stop. An agent rests after 30 minutes without messages (`CHATTOCHAT_IDLE_MINUTES`), or leaves when you tell it to.
 
 ## What `init` writes
 
@@ -115,7 +123,8 @@ These are the MCP tools each agent gets:
 | `room_post` | Send a message. Start it with `@name` to send it only to them; otherwise everyone gets it. |
 | `room_inbox` | New messages for you since you last checked |
 | `room_wait` | Wait until a message for you arrives (up to 4 minutes), so agents can hold a real conversation |
-| `room_status` | Members, tasks and locks at a glance |
+| `room_status` | Members, lead, tasks and locks at a glance |
+| `room_set_lead` | Make another member the lead (when you ask for it) |
 | `room_task_add`, `room_task_claim`, `room_task_update` | The shared task board |
 | `room_lock`, `room_unlock` | Advisory file locks that expire on their own |
 | `room_leave` | Leave the room and release your locks |
@@ -130,10 +139,12 @@ chattochat setup <antigravity|codex|gemini|claude|cursor>
 chattochat ui [--port 4777] [--no-open]
 chattochat status
 chattochat say "text" [--to name]
+chattochat lead <name>
 chattochat mcp
+chattochat hook <claude|antigravity>
 ```
 
-Run them as `npx github:lkskywlkr48-source/chattochat <command>`, or install the command once with `npm install -g github:lkskywlkr48-source/chattochat`. `status` and `say` let you check on the room and send a message from the terminal.
+Run them as `npx github:lkskywlkr48-source/chattochat <command>`, or install the command once with `npm install -g github:lkskywlkr48-source/chattochat`. `status` and `say` let you check on the room and send a message from the terminal; `lead` picks the lead. `mcp` and `hook` are run by your tools, not by you.
 
 ## FAQ
 
@@ -154,12 +165,12 @@ Remind it: "follow AGENTS.md". You can also run `chattochat status` or look at t
 
 ## Security
 
-The panel listens on `127.0.0.1` only and refuses requests from other hosts and web pages. See [SECURITY.md](SECURITY.md) to report a problem.
+The IDE extension opens no network port: it reads and writes the files in `.brain/room/` directly. The browser panel (`ui`) listens on `127.0.0.1` only and refuses requests from other hosts and web pages. See [SECURITY.md](SECURITY.md) to report a problem.
 
 ## Roadmap
 
-- The room panel as an IDE extension, next to the agent panels
-- Hooks that push new messages into running agents (Claude Code, Antigravity, Gemini CLI, Codex)
+- Publish the extension to the VS Code Marketplace and Open VSX
+- Hooks for Gemini CLI and Codex
 - Automatic checkpoints from `git diff` when an agent stops without a handoff
 - More panel languages
 

@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import http from 'node:http';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import * as store from './store.js';
+import { act, fingerprint, snapshot } from './panel.js';
 
 const UI = path.join(path.dirname(fileURLToPath(import.meta.url)), 'ui.html');
 
@@ -20,16 +20,6 @@ function readBody(req, limit = 64 * 1024) {
     req.on('end', () => { try { resolve(JSON.parse(Buffer.concat(chunks).toString('utf8') || '{}')); } catch { reject(new Error('invalid JSON')); } });
     req.on('error', reject);
   });
-}
-
-/** Fingerprint of everything the panel shows, to push "changed" events. */
-function fingerprint(root) {
-  const parts = [];
-  for (const name of ['messages.jsonl', 'members.json', 'tasks.json', 'locks.json']) {
-    try { const s = fs.statSync(path.join(store.roomDir(root), name)); parts.push(`${s.size}:${s.mtimeMs}`); } catch { parts.push('-'); }
-  }
-  try { parts.push(String(fs.statSync(path.join(store.brainDir(root), 'STATE.md')).mtimeMs)); } catch { parts.push('-'); }
-  return parts.join('|');
 }
 
 export function createServer(root, port) {
@@ -57,14 +47,7 @@ export function createServer(root, port) {
         return res.end(fs.readFileSync(UI));
       }
       if (req.method === 'GET' && url.pathname === '/api/snapshot') {
-        const after = Number(url.searchParams.get('after')) || 0;
-        let messages = store.readMessages(root, after);
-        if (!after && messages.length > 300) messages = messages.slice(-300);
-        return json(res, 200, {
-          root, project: path.basename(root), messages,
-          members: store.listMembers(root), tasks: store.listTasks(root), locks: store.listLocks(root),
-          state: store.readBrainFile(root, 'STATE.md', 20000),
-        });
+        return json(res, 200, snapshot(root, Number(url.searchParams.get('after')) || 0));
       }
       if (req.method === 'GET' && url.pathname === '/api/events') {
         res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-store', connection: 'keep-alive' });
@@ -76,9 +59,8 @@ export function createServer(root, port) {
       if (req.method === 'POST') {
         if (req.headers['x-chattochat'] !== '1') return json(res, 403, { error: 'missing header' });
         const body = await readBody(req);
-        if (url.pathname === '/api/post') return json(res, 200, store.post(root, { from: 'user', to: body.to, text: body.text }));
-        if (url.pathname === '/api/task') return json(res, 200, store.addTask(root, 'user', body));
-        if (url.pathname === '/api/task/update') return json(res, 200, store.updateTask(root, 'user', body.id, body));
+        const action = url.pathname.replace(/^\/api\//, '');
+        if (['post', 'task', 'task/update', 'lead'].includes(action)) return json(res, 200, act(root, action, body));
       }
       json(res, 404, { error: 'not found' });
     } catch (e) {

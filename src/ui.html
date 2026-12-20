@@ -20,6 +20,18 @@
       --fg: #0F172A; --fg-2: #475569; --accent: #15803D; --on-accent: #FFFFFF;
       --danger: #B91C1C; --warn: #A16207; --ring: #0F172A; --user: #E0ECFF; color-scheme: light; }
   }
+  /* Inside the IDE: follow the editor's own theme. */
+  html[data-host=vscode] {
+    --bg: var(--vscode-sideBar-background, var(--vscode-editor-background)); --surface: var(--vscode-input-background);
+    --muted: var(--vscode-editorWidget-background, var(--vscode-input-background)); --border: var(--vscode-panel-border, var(--vscode-widget-border, #8884));
+    --fg: var(--vscode-foreground); --fg-2: var(--vscode-descriptionForeground); --accent: var(--vscode-button-background);
+    --on-accent: var(--vscode-button-foreground); --danger: var(--vscode-errorForeground); --warn: var(--vscode-editorWarning-foreground, #FBBF24);
+    --ring: var(--vscode-focusBorder); --user: var(--vscode-textBlockQuote-background, var(--vscode-input-background));
+    --sans: var(--vscode-font-family); --mono: var(--vscode-editor-font-family, ui-monospace, monospace); color-scheme: normal;
+  }
+  html[data-host=vscode] body { font-size: var(--vscode-font-size, 13px); }
+  html[data-host=vscode] header h1 { display: none; }
+  html[data-host=vscode] .mention { color: var(--vscode-textLink-foreground); }
   * { box-sizing: border-box; }
   html, body { height: 100%; margin: 0; }
   body { background: var(--bg); color: var(--fg); font: 14px/1.5 var(--sans); display: flex; flex-direction: column; min-height: 100dvh; }
@@ -52,6 +64,11 @@
     font: 12px var(--mono); border: 1px solid transparent; cursor: pointer; min-height: 28px; }
   .chip:hover { border-color: var(--border); }
   .chip .away { color: var(--fg-2); }
+  .lead { font: 600 10px/1.6 var(--mono); letter-spacing: .04em; text-transform: uppercase; padding: 0 6px; border-radius: 999px;
+    background: var(--accent); color: var(--on-accent); }
+  .setup { padding: var(--s4); display: grid; gap: var(--s3); justify-items: start; border-bottom: 1px solid var(--border); }
+  .setup[hidden] { display: none; }
+  .setup p { margin: 0; }
   .empty { color: var(--fg-2); font-size: 13px; padding: var(--s4); }
 
   #log { flex: 1; overflow-y: auto; padding: var(--s3) var(--s4); display: flex; flex-direction: column; gap: var(--s3); scroll-behavior: smooth; }
@@ -115,6 +132,11 @@
   <span class="conn" role="status" aria-live="polite"><span class="dot" id="dot" aria-hidden="true"></span><span id="connText"></span></span>
 </header>
 
+<div class="setup" id="setup" hidden>
+  <p data-t="notSetUp"></p>
+  <button class="btn" type="button" id="setupBtn" data-t="setUp"></button>
+</div>
+
 <nav role="tablist" aria-label="Views">
   <button role="tab" id="tab-chat" aria-controls="p-chat" aria-selected="true"><svg class="i" aria-hidden="true"><use href="#i-chat"/></svg><span data-t="chat"></span></button>
   <button role="tab" id="tab-board" aria-controls="p-board" aria-selected="false" tabindex="-1"><svg class="i" aria-hidden="true"><use href="#i-board"/></svg><span data-t="board"></span> <span class="count" id="taskCount">0</span></button>
@@ -173,17 +195,19 @@
       add: 'Add task', assignee: 'Assignee', anyone: 'Anyone', membersH: 'Members', locks: 'File locks', live: 'Live', offline: 'Reconnecting…',
       noMsgs: 'No messages yet. Ask an agent to join: “join the room”.', noTasks: 'No tasks yet.', noMembers: 'No agents have joined yet.',
       noLocks: 'No files are locked.', you: 'You', active: 'active', away: 'away', until: 'until', reopen: 'Reopen', done: 'Mark done',
-      emptyState: '.brain/STATE.md is empty.', owner: 'owner', by: 'by' },
+      emptyState: '.brain/STATE.md is empty.', owner: 'owner', by: 'by', lead: 'Lead', makeLead: 'Make lead',
+      working: 'working', listening: 'listening', idle: 'resting', notSetUp: 'ChatToChat is not set up in this folder yet.', setUp: 'Set up here' },
     tr: { chat: 'Sohbet', board: 'Pano', state: 'Durum', to: 'Kime', everyone: 'Herkes', message: 'Mesaj', send: 'Gönder',
       hint: 'Enter gönderir · Shift+Enter yeni satır · @isim ile seslen', newMsgs: 'Yeni mesajlar', tasks: 'Görevler', newTask: 'Yeni görev',
       add: 'Görev ekle', assignee: 'Kime', anyone: 'Herhangi biri', membersH: 'Üyeler', locks: 'Dosya kilitleri', live: 'Canlı', offline: 'Yeniden bağlanıyor…',
       noMsgs: 'Henüz mesaj yok. Bir modele “odaya katıl” de.', noTasks: 'Henüz görev yok.', noMembers: 'Henüz kimse katılmadı.',
       noLocks: 'Kilitli dosya yok.', you: 'Sen', active: 'aktif', away: 'uzakta', until: 'şu saate kadar', reopen: 'Yeniden aç', done: 'Bitti işaretle',
-      emptyState: '.brain/STATE.md boş.', owner: 'sahibi', by: 'ekleyen' },
+      emptyState: '.brain/STATE.md boş.', owner: 'sahibi', by: 'ekleyen', lead: 'Yönetici', makeLead: 'Yönetici yap',
+      working: 'çalışıyor', listening: 'dinliyor', idle: 'dinleniyor', notSetUp: 'ChatToChat bu klasörde henüz kurulu değil.', setUp: 'Burada kur' },
   };
-  // UI language follows the browser / OS language. To add one, add a key to T
+  // UI language follows the IDE language, else the browser / OS language. To add one, add a key to T
   // with the same fields; anything missing falls back to English.
-  const L = [...(navigator.languages || []), navigator.language || '']
+  const L = [document.documentElement.dataset.lang || '', ...(navigator.languages || []), navigator.language || '']
     .map((x) => x.toLowerCase().split('-')[0]).find((x) => T[x]) || 'en';
   const t = (k) => T[L][k] ?? T.en[k] ?? k;
   document.documentElement.lang = L;
@@ -205,7 +229,8 @@
     ).join('');
   }
 
-  let lastN = 0, members = [], tasks = [];
+  let lastN = 0, members = [], tasks = [], lead = null;
+  const status = (m) => m.active ? t(m.activity || 'active') : t('away');
 
   // ---------- tabs ----------
   const tabs = [...document.querySelectorAll('[role=tab]')];
@@ -254,14 +279,26 @@
       const b = document.createElement('button');
       b.type = 'button'; b.className = 'chip';
       b.title = [m.model, m.tool, m.role].filter(Boolean).join(' · ');
-      b.innerHTML = `<span class="dot ${m.active ? 'on' : ''}" aria-hidden="true"></span><span>${esc(m.name)}</span>${m.active ? '' : `<span class="away">· ${esc(t('away'))}</span>`}`;
-      b.setAttribute('aria-label', `${m.name}, ${m.active ? t('active') : t('away')}. @${m.name}`);
+      b.innerHTML = `<span class="dot ${m.active ? 'on' : ''}" aria-hidden="true"></span><span>${esc(m.name)}</span>${m.name === lead ? `<span class="lead">${esc(t('lead'))}</span>` : ''}<span class="away">· ${esc(status(m))}</span>`;
+      b.setAttribute('aria-label', `${m.name}${m.name === lead ? `, ${t('lead')}` : ''}, ${status(m)}. @${m.name}`);
       b.addEventListener('click', () => { const ta = $('text'); ta.value = `${ta.value}${ta.value && !ta.value.endsWith(' ') ? ' ' : ''}@${m.name} `; ta.focus(); grow(); });
       box.appendChild(b);
     }
     const cards = $('memberCards');
     cards.innerHTML = members.length ? '' : `<li class="empty">${esc(t('noMembers'))}</li>`;
-    for (const m of members) cards.insertAdjacentHTML('beforeend', `<li class="card"><div class="top"><span class="dot ${m.active ? 'on' : ''}" aria-hidden="true"></span><span class="title">${esc(m.name)}</span><span class="badge ${m.active ? 'st-done' : 'st-open'}">${esc(m.active ? t('active') : t('away'))}</span></div><div class="sub">${esc([m.model, m.tool, m.role].filter(Boolean).join(' · '))}</div></li>`);
+    for (const m of members) {
+      const li = document.createElement('li');
+      li.className = 'card';
+      li.innerHTML = `<div class="top"><span class="dot ${m.active ? 'on' : ''}" aria-hidden="true"></span><span class="title">${esc(m.name)}</span>${m.name === lead ? `<span class="lead">${esc(t('lead'))}</span>` : ''}<span class="badge ${m.active ? 'st-done' : 'st-open'}">${esc(status(m))}</span></div><div class="sub">${esc([m.model, m.tool, m.role].filter(Boolean).join(' · '))}</div>`;
+      if (m.name !== lead && m.status !== 'left') {
+        const btn = document.createElement('button');
+        btn.type = 'button'; btn.className = 'btn ghost'; btn.style.justifySelf = 'start';
+        btn.textContent = t('makeLead');
+        btn.addEventListener('click', () => api('/api/lead', { name: m.name }).catch((e) => { $('taskErr').textContent = e.message; }));
+        li.appendChild(btn);
+      }
+      cards.appendChild(li);
+    }
     for (const sel of [$('to'), $('taskWho')]) {
       const keep = sel.value;
       sel.innerHTML = `<option value="">${esc(sel.id === 'to' ? t('everyone') : t('anyone'))}</option>` + members.filter((m) => m.status !== 'left').map((m) => `<option value="${esc(m.name)}">${esc(m.name)}</option>`).join('');
@@ -295,10 +332,28 @@
   }
 
   // ---------- data ----------
+  // Two hosts: a browser tab talks HTTP to `chattochat ui`; the IDE extension
+  // talks through postMessage and pushes "change" when the room changes.
+  const vscode = typeof acquireVsCodeApi === 'function' ? acquireVsCodeApi() : null;
+  const pending = new Map(); let seq = 0;
+  function call(type, payload) {
+    return new Promise((resolve, reject) => { const id = ++seq; pending.set(id, { resolve, reject }); vscode.postMessage({ type, id, ...payload }); });
+  }
+  if (vscode) addEventListener('message', (e) => {
+    const m = e.data || {};
+    if (m.type === 'reply' && pending.has(m.id)) { const p = pending.get(m.id); pending.delete(m.id); m.error ? p.reject(new Error(m.error)) : p.resolve(m.data); }
+    else if (m.type === 'change') refresh();
+  });
+  $('setupBtn').addEventListener('click', () => vscode?.postMessage({ type: 'setup' }));
+
   async function api(url, body) {
-    const r = await fetch(url, { method: 'POST', headers: { 'content-type': 'application/json', 'x-chattochat': '1' }, body: JSON.stringify(body) });
-    const data = await r.json().catch(() => ({}));
-    if (!r.ok) throw new Error(data.error || `HTTP ${r.status}`);
+    let data;
+    if (vscode) data = await call('act', { action: url.replace(/^\/api\//, ''), body });
+    else {
+      const r = await fetch(url, { method: 'POST', headers: { 'content-type': 'application/json', 'x-chattochat': '1' }, body: JSON.stringify(body) });
+      data = await r.json().catch(() => ({}));
+      if (!r.ok) throw new Error(data.error || `HTTP ${r.status}`);
+    }
     refresh();
     return data;
   }
@@ -308,11 +363,12 @@
     if (busy) { again = true; return; }
     busy = true;
     try {
-      const r = await fetch(`/api/snapshot?after=${initial ? 0 : lastN}`, { cache: 'no-store' });
-      const s = await r.json();
+      const after = initial ? 0 : lastN;
+      const s = vscode ? await call('snapshot', { after }) : await (await fetch(`/api/snapshot?after=${after}`, { cache: 'no-store' })).json();
+      $('setup').hidden = s.ready !== false;
       $('proj').textContent = s.project; $('proj').title = s.root;
       document.title = `${s.project} · ChatToChat`;
-      members = s.members; tasks = s.tasks;
+      members = s.members; tasks = s.tasks; lead = s.lead || null;
       renderMembers(); renderTasks(); renderLocks(s.locks);
       $('state').textContent = s.state || t('emptyState');
       renderMessages(s.messages, initial);
@@ -325,6 +381,7 @@
   function setConn(on) { $('dot').className = 'dot ' + (on ? 'on' : 'off'); $('connText').textContent = on ? t('live') : t('offline'); }
 
   function connect() {
+    if (vscode) return;
     const es = new EventSource('/api/events');
     es.addEventListener('change', () => refresh());
     es.onopen = () => setConn(true);

@@ -150,7 +150,7 @@ function touchUnlocked(root, name) {
   if (members[name]) { members[name].lastSeen = new Date().toISOString(); writeJSON(f(root, 'members.json'), members); }
 }
 
-export function join(root, rawName, { model = '', tool = '', role = '' } = {}) {
+export function join(root, rawName, { model = '', tool = '', role = '', host = null } = {}) {
   const name = normalizeName(rawName);
   if (RESERVED.has(name)) throw new Error(`"${name}" is reserved; pick another name`);
   return withLock(root, () => {
@@ -158,8 +158,17 @@ export function join(root, rawName, { model = '', tool = '', role = '' } = {}) {
     const now = new Date().toISOString();
     const prev = members[name];
     members[name] = { model: String(model).slice(0, 60), tool: String(tool).slice(0, 60), role: String(role).slice(0, 120),
-      joined: prev?.joined ?? now, lastSeen: now, status: 'active' };
+      joined: prev?.joined ?? now, lastSeen: now, status: 'active', activity: 'working' };
+    // The IDE process that hosts this agent; hooks use it to tell which member they belong to.
+    if (Number.isInteger(host) && host > 1) {
+      for (const m of Object.values(members)) if (m.host === host && m !== members[name]) delete m.host;
+      members[name].host = host;
+    }
     writeJSON(f(root, 'members.json'), members);
+    // The first agent to join leads the room until the user picks someone else.
+    const room = readJSON(f(root, 'room.json'), {});
+    const leadOk = room.lead && members[room.lead] && members[room.lead].status !== 'left';
+    if (!leadOk && room.lead !== name) { room.lead = name; room.leadSetBy = 'first-to-join'; writeJSON(f(root, 'room.json'), room); }
     // A newcomer starts with everything unread except history it gets in the briefing.
     const cursors = readJSON(f(root, 'cursors.json'), {});
     if (cursors[name] === undefined) { cursors[name] = lastN(root); writeJSON(f(root, 'cursors.json'), cursors); }
@@ -167,14 +176,63 @@ export function join(root, rawName, { model = '', tool = '', role = '' } = {}) {
   });
 }
 
+/** Who leads the room: plans the work, assigns tasks, reviews and tests. */
+export function getLead(root) {
+  return readJSON(f(root, 'room.json'), {}).lead || null;
+}
+
+export function setLead(root, rawName, by = 'user') {
+  const name = normalizeName(rawName);
+  return withLock(root, () => {
+    const members = readJSON(f(root, 'members.json'), {});
+    if (!members[name] || members[name].status === 'left') throw new Error(`"${name}" is not in the room`);
+    const room = readJSON(f(root, 'room.json'), {});
+    room.lead = name; room.leadSetBy = by;
+    writeJSON(f(root, 'room.json'), room);
+    return name;
+  });
+}
+
+/** "working" or "listening" (waiting for messages); shown in the panel. */
+export function setActivity(root, rawName, activity) {
+  const name = normalizeName(rawName);
+  return withLock(root, () => {
+    const members = readJSON(f(root, 'members.json'), {});
+    if (!members[name]) return;
+    members[name].activity = activity;
+    members[name].lastSeen = new Date().toISOString();
+    writeJSON(f(root, 'members.json'), members);
+  });
+}
+
+/** The member (not left) whose agent runs inside the given host process. */
+export function memberByHost(root, host) {
+  if (!Number.isInteger(host) || host <= 1) return null;
+  const members = readJSON(f(root, 'members.json'), {});
+  const hit = Object.entries(members).find(([, m]) => m.host === host && m.status !== 'left');
+  return hit ? hit[0] : null;
+}
+
+/** Milliseconds since anything was said in the room. */
+export function msSinceLastMessage(root) {
+  try { return Date.now() - fs.statSync(f(root, 'messages.jsonl')).mtimeMs; } catch { return Infinity; }
+}
+
 export function leave(root, rawName) {
   const name = normalizeName(rawName);
   return withLock(root, () => {
     const members = readJSON(f(root, 'members.json'), {});
-    if (members[name]) { members[name].status = 'left'; members[name].lastSeen = new Date().toISOString(); }
+    if (members[name]) { members[name].status = 'left'; members[name].activity = ''; members[name].lastSeen = new Date().toISOString(); }
     writeJSON(f(root, 'members.json'), members);
     const locks = readJSON(f(root, 'locks.json'), []).filter((l) => l.owner !== name);
     writeJSON(f(root, 'locks.json'), locks);
+    // If the lead leaves, the longest-standing remaining member takes over.
+    const room = readJSON(f(root, 'room.json'), {});
+    if (room.lead === name) {
+      const next = Object.entries(members).filter(([, m]) => m.status !== 'left').sort((a, b) => a[1].joined.localeCompare(b[1].joined))[0];
+      room.lead = next ? next[0] : null; room.leadSetBy = 'lead-left';
+      writeJSON(f(root, 'room.json'), room);
+    }
   });
 }
 

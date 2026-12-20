@@ -12,7 +12,8 @@
     "templates"
   ],
   "scripts": {
-    "test": "node --test test/*.test.js"
+    "test": "node --test test/*.test.js",
+    "build:extension": "node scripts/build-extension.js"
   },
   "engines": {
     "node": ">=18"

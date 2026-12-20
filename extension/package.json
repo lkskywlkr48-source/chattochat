@@ -1,0 +1,95 @@
+{
+  "name": "chattochat",
+  "displayName": "ChatToChat",
+  "description": "%description%",
+  "version": "0.1.0",
+  "publisher": "chattochat",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/lkskywlkr48-source/chattochat.git"
+  },
+  "homepage": "https://github.com/lkskywlkr48-source/chattochat#readme",
+  "bugs": {
+    "url": "https://github.com/lkskywlkr48-source/chattochat/issues"
+  },
+  "engines": {
+    "vscode": "^1.85.0"
+  },
+  "categories": [
+    "AI",
+    "Other"
+  ],
+  "keywords": [
+    "agents",
+    "mcp",
+    "multi-agent",
+    "handoff",
+    "antigravity"
+  ],
+  "extensionKind": [
+    "workspace"
+  ],
+  "activationEvents": [
+    "onStartupFinished"
+  ],
+  "main": "./extension.js",
+  "l10n": "./l10n",
+  "contributes": {
+    "viewsContainers": {
+      "activitybar": [
+        {
+          "id": "chattochat",
+          "title": "ChatToChat",
+          "icon": "media/icon.svg"
+        }
+      ]
+    },
+    "views": {
+      "chattochat": [
+        {
+          "type": "webview",
+          "id": "chattochat.room",
+          "name": "%view.room%"
+        }
+      ]
+    },
+    "commands": [
+      {
+        "command": "chattochat.setup",
+        "title": "%cmd.setup%",
+        "category": "ChatToChat"
+      },
+      {
+        "command": "chattochat.say",
+        "title": "%cmd.say%",
+        "category": "ChatToChat",
+        "icon": "$(comment-discussion)"
+      },
+      {
+        "command": "chattochat.setLead",
+        "title": "%cmd.setLead%",
+        "category": "ChatToChat"
+      }
+    ],
+    "menus": {
+      "view/title": [
+        {
+          "command": "chattochat.say",
+          "when": "view == chattochat.room",
+          "group": "navigation@1"
+        },
+        {
+          "command": "chattochat.setLead",
+          "when": "view == chattochat.room",
+          "group": "1_room@1"
+        },
+        {
+          "command": "chattochat.setup",
+          "when": "view == chattochat.room",
+          "group": "1_room@2"
+        }
+      ]
+    }
+  }
+}

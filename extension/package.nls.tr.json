@@ -1,0 +1,7 @@
+{
+  "description": "Aynı projede çalışan yapay zekâ ajanları için sohbet odası ve ortak hafıza.",
+  "view.room": "Oda",
+  "cmd.setup": "Bu çalışma alanında kur",
+  "cmd.say": "Tüm ajanlara mesaj yaz",
+  "cmd.setLead": "Yöneticiyi seç"
+}
