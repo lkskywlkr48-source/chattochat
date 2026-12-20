@@ -1,0 +1,191 @@
+// `chattochat init` (project files) and `chattochat setup <client>` (global MCP registration).
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { execFileSync } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
+
+const HERE = path.dirname(fileURLToPath(import.meta.url));
+const TPL = path.join(HERE, '..', 'templates');
+const BIN = path.join(HERE, '..', 'bin', 'chattochat.js');
+const START = '<!-- chattochat:start -->';
+const END = '<!-- chattochat:end -->';
+
+const ok = (m) => console.log(`  \u2713 ${m}`);
+const skip = (m) => console.log(`  \u00b7 ${m}`);
+const warn = (m) => console.log(`  ! ${m}`);
+const tpl = (name) => fs.readFileSync(path.join(TPL, name), 'utf8');
+
+// The GitHub repository this tool is published from ("owner/name"), read from
+// package.json "repository". MCP clients launch the server from GitHub, which
+// works whether or not the package is also published on npm.
+function githubSpec() {
+  try {
+    const pkg = JSON.parse(fs.readFileSync(path.join(HERE, '..', 'package.json'), 'utf8'));
+    const url = typeof pkg.repository === 'string' ? pkg.repository : pkg.repository?.url || '';
+    const m = url.match(/github(?:\.com[/:]|:)([\w.-]+\/[\w.-]+?)(?:\.git)?$/i);
+    return m ? m[1] : null;
+  } catch { return null; }
+}
+
+/** How MCP clients should launch the server. */
+export function serverCommand() {
+  const spec = githubSpec();
+  const fromNpxCache = /[\\/](node_modules|_npx)[\\/]/.test(BIN);
+  if (spec && fromNpxCache) return { command: 'npx', args: ['-y', `github:${spec}`, 'mcp'], portable: true };
+  return { command: process.execPath, args: [BIN, 'mcp'], portable: false };
+}
+
+function mcpEntry(extra = {}) {
+  const { command, args } = serverCommand();
+  return { ...extra, command, args };
+}
+
+export function projectRoot(cwd = process.cwd()) {
+  try { return execFileSync('git', ['rev-parse', '--show-toplevel'], { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim(); }
+  catch { return path.resolve(cwd); }
+}
+
+/** Put `body` between markers in `file`: create, append, or (with force) replace. */
+export function putBlock(file, body, label, force = false) {
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  const block = `${START}\n${body.trimEnd()}\n${END}\n`;
+  if (!fs.existsSync(file)) { fs.writeFileSync(file, block); return ok(`created ${label}`); }
+  const cur = fs.readFileSync(file, 'utf8');
+  const s = cur.indexOf(START), e = cur.indexOf(END);
+  if (s !== -1 && e > s) {
+    if (!force) return skip(`${label} already set up`);
+    fs.writeFileSync(file, cur.slice(0, s) + block + cur.slice(e + END.length).replace(/^\n/, ''));
+    return ok(`updated ${label}`);
+  }
+  fs.writeFileSync(file, cur.replace(/\n*$/, '\n\n') + block);
+  ok(`appended to ${label}`);
+}
+
+function readJsonFile(file) {
+  if (!fs.existsSync(file)) return {};
+  const txt = fs.readFileSync(file, 'utf8').replace(/^\uFEFF/, '').trim();
+  if (!txt) return {};
+  try { return JSON.parse(txt); }
+  catch { throw new Error(`${file} is not valid JSON (comments are not supported); add chattochat by hand`); }
+}
+
+/** Add our server under `key` (mcpServers / servers) in a JSON config file. */
+export function addJsonServer(file, key, label, entry = mcpEntry(), force = false) {
+  let data;
+  try { data = readJsonFile(file); } catch (e) { return warn(e.message); }
+  data[key] ??= {};
+  if (data[key]['chattochat'] && !force) return skip(`${label} already lists chattochat`);
+  data[key]['chattochat'] = entry;
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  fs.writeFileSync(file, JSON.stringify(data, null, 2) + '\n');
+  ok(`${label}: registered the chattochat MCP server`);
+}
+
+const SESSION_HOOK = 'd="${CLAUDE_PROJECT_DIR:-.}"; [ -f "$d/.brain/STATE.md" ] || exit 0; '
+  + 'echo "# chattochat: shared memory. Follow the protocol in AGENTS.md."; cat "$d/.brain/STATE.md"; '
+  + 'echo; echo "# Last LOG entries"; tail -n 40 "$d/.brain/LOG.md" 2>/dev/null; exit 0';
+
+function addClaudeHook(root) {
+  const file = path.join(root, '.claude', 'settings.json');
+  let data;
+  try { data = readJsonFile(file); } catch (e) { return warn(e.message); }
+  const starts = ((data.hooks ??= {}).SessionStart ??= []);
+  if (starts.some((g) => (g.hooks || []).some((h) => String(h.command || '').includes('chattochat')))) return skip('.claude/settings.json hook already set up');
+  starts.push({ hooks: [{ type: 'command', command: SESSION_HOOK, timeout: 10 }] });
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  fs.writeFileSync(file, JSON.stringify(data, null, 2) + '\n');
+  ok('.claude/settings.json: Claude Code loads .brain/STATE.md at session start');
+}
+
+export function init({ cwd = process.cwd(), force = false, mcp = true, hooks = true } = {}) {
+  const root = projectRoot(cwd);
+  console.log(`chattochat init \u2192 ${root}\n`);
+
+  // 1. memory
+  const brain = path.join(root, '.brain');
+  fs.mkdirSync(brain, { recursive: true });
+  for (const f of ['STATE.md', 'LOG.md', 'DECISIONS.md', 'CONTEXT.md']) {
+    const p = path.join(brain, f);
+    if (fs.existsSync(p)) skip(`.brain/${f} kept`);
+    else { fs.copyFileSync(path.join(TPL, 'brain', f), p); ok(`created .brain/${f}`); }
+  }
+  const gi = path.join(brain, '.gitignore');
+  if (!fs.existsSync(gi)) { fs.writeFileSync(gi, '# Live chat, presence and locks are local; the memory files above are committed.\nroom/\n'); ok('created .brain/.gitignore (room/ stays local)'); }
+
+  // 2. instructions
+  const protocol = tpl('protocol.md');
+  const agents = path.join(root, 'AGENTS.md');
+  if (!fs.existsSync(agents)) {
+    fs.writeFileSync(agents, `${tpl('AGENTS.md').trimEnd()}\n\n${START}\n${protocol.trimEnd()}\n${END}\n`);
+    ok('created AGENTS.md (Codex, Cursor, Copilot, Antigravity, others)');
+  } else putBlock(agents, protocol, 'AGENTS.md', force);
+
+  const pointer = tpl('pointer.md');
+  putBlock(path.join(root, 'CLAUDE.md'), `@AGENTS.md\n\n${pointer}`, 'CLAUDE.md (Claude Code)', force);
+  putBlock(path.join(root, 'GEMINI.md'), pointer, 'GEMINI.md (Gemini CLI, Antigravity)', force);
+  putBlock(path.join(root, '.agent', 'rules', 'chattochat.md'), pointer, '.agent/rules/chattochat.md (Antigravity)', force);
+  putBlock(path.join(root, '.github', 'copilot-instructions.md'), pointer, '.github/copilot-instructions.md (GitHub Copilot)', force);
+  putBlock(path.join(root, '.windsurfrules'), pointer, '.windsurfrules (Windsurf)', force);
+  const cline = path.join(root, '.clinerules');
+  putBlock(fs.existsSync(cline) && fs.statSync(cline).isDirectory() ? path.join(cline, 'chattochat.md') : cline, pointer, '.clinerules (Cline)', force);
+  const mdc = path.join(root, '.cursor', 'rules', 'chattochat.mdc');
+  if (fs.existsSync(mdc) && !force) skip('.cursor/rules/chattochat.mdc already set up');
+  else {
+    fs.mkdirSync(path.dirname(mdc), { recursive: true });
+    fs.writeFileSync(mdc, `---\ndescription: Shared memory and agent room (chattochat)\nalwaysApply: true\n---\n\n${pointer}`);
+    ok('wrote .cursor/rules/chattochat.mdc (Cursor)');
+  }
+
+  // 3. project-level MCP registration for clients that support it
+  if (mcp) {
+    addJsonServer(path.join(root, '.mcp.json'), 'mcpServers', '.mcp.json (Claude Code)', mcpEntry(), force);
+    addJsonServer(path.join(root, '.cursor', 'mcp.json'), 'mcpServers', '.cursor/mcp.json (Cursor)', mcpEntry(), force);
+    addJsonServer(path.join(root, '.gemini', 'settings.json'), 'mcpServers', '.gemini/settings.json (Gemini CLI)', mcpEntry(), force);
+    addJsonServer(path.join(root, '.vscode', 'mcp.json'), 'servers', '.vscode/mcp.json (VS Code / Copilot)', mcpEntry({ type: 'stdio' }), force);
+    if (!serverCommand().portable) warn('MCP entries point to the chattochat copy on this computer. They work here; do not commit them for others (run via "npx github:<owner>/chattochat init" for portable entries).');
+  }
+  if (hooks) addClaudeHook(root);
+
+  console.log(`
+Next:
+  1. Antigravity and Codex read MCP servers from your home folder. Register once with:
+       chattochat setup antigravity     chattochat setup codex
+  2. Restart your IDE / agents so they load the chattochat tools.
+  3. Open the room panel:  chattochat ui
+  4. Tell each agent: "join the room" (or "konuya dahil ol").`);
+}
+
+// ---------- global client setup ----------
+
+export function setup(client, { force = false } = {}) {
+  const home = os.homedir();
+  const cmd = mcpEntry();
+  switch (client) {
+    case 'antigravity': {
+      const file = path.join(home, '.gemini', 'antigravity', 'mcp_config.json');
+      if (!fs.existsSync(path.dirname(file))) return warn(`Antigravity config folder not found (${path.dirname(file)})`);
+      return addJsonServer(file, 'mcpServers', file, cmd, force);
+    }
+    case 'gemini': return addJsonServer(path.join(home, '.gemini', 'settings.json'), 'mcpServers', '~/.gemini/settings.json (Gemini CLI)', cmd, force);
+    case 'claude': {
+      // ~/.claude.json is owned by Claude Code; let its own CLI edit it.
+      const args = ['mcp', 'add', '--scope', 'user', 'chattochat', '--', cmd.command, ...cmd.args];
+      try { execFileSync('claude', args, { stdio: 'inherit' }); return ok('Claude Code: registered chattochat for all projects'); }
+      catch { return warn(`could not run the claude CLI. Run this yourself:\n    claude ${args.map((a) => (/\s/.test(a) ? JSON.stringify(a) : a)).join(' ')}`); }
+    }
+    case 'cursor': return addJsonServer(path.join(home, '.cursor', 'mcp.json'), 'mcpServers', '~/.cursor/mcp.json (Cursor)', cmd, force);
+    case 'codex': {
+      const file = path.join(home, '.codex', 'config.toml');
+      if (!fs.existsSync(path.dirname(file))) return warn(`Codex config folder not found (${path.dirname(file)})`);
+      const cur = fs.existsSync(file) ? fs.readFileSync(file, 'utf8') : '';
+      if (/^\[mcp_servers\.(chattochat|"chattochat")\]/m.test(cur)) return skip(`${file} already lists chattochat (edit it by hand to change)`);
+      const q = (s) => JSON.stringify(s);
+      const block = `\n[mcp_servers.chattochat]\ncommand = ${q(cmd.command)}\nargs = [${cmd.args.map(q).join(', ')}]\n`;
+      fs.writeFileSync(file, cur.replace(/\n*$/, '\n') + block);
+      return ok(`${file}: registered the chattochat MCP server`);
+    }
+    default:
+      throw new Error('usage: chattochat setup <antigravity|codex|gemini|claude|cursor>');
+  }
+}

@@ -1,0 +1,100 @@
+#!/usr/bin/env node
+// chattochat: shared memory + a chat room for AI coding agents in one project folder.
+import { spawn } from 'node:child_process';
+import { VERSION } from '../src/version.js';
+
+const [cmd = 'help', ...rest] = process.argv.slice(2);
+const flag = (name) => rest.includes(name);
+const opt = (name, fallback) => { const i = rest.indexOf(name); return i !== -1 && rest[i + 1] ? rest[i + 1] : fallback; };
+
+const HELP = `chattochat ${VERSION}: shared memory and a chat room for AI coding agents
+
+usage: chattochat <command>
+
+  init [--force] [--no-mcp] [--no-hooks]
+                     set up .brain/, AGENTS.md and per-tool instruction files,
+                     and register the MCP server for project-scoped clients
+  setup <client>     register the MCP server globally for: antigravity, codex,
+                     gemini, claude, cursor
+  ui [--port 4777] [--no-open]
+                     open the room panel in your browser
+  status             print members, tasks, locks and the project state
+  say "text" [--to name]
+                     post to the room as the user
+  mcp                run the MCP server (your AI clients start this themselves)
+  version
+`;
+
+async function main() {
+  switch (cmd) {
+    case 'init': {
+      const { init } = await import('../src/init.js');
+      return init({ force: flag('--force'), mcp: !flag('--no-mcp'), hooks: !flag('--no-hooks') });
+    }
+    case 'setup': {
+      const { setup } = await import('../src/init.js');
+      return setup(rest.find((a) => !a.startsWith('-')), { force: flag('--force') });
+    }
+    case 'mcp': {
+      const { runMcp } = await import('../src/mcp.js');
+      return runMcp();
+    }
+    case 'ui': {
+      const { startServer } = await import('../src/web.js');
+      const root = requireRoot(await import('../src/store.js'));
+      const { port } = await startServer(root, Number(opt('--port', 4777)));
+      const url = `http://127.0.0.1:${port}/`;
+      console.log(`chattochat panel for ${root}\n  ${url}\n  (Ctrl+C to stop)`);
+      if (!flag('--no-open')) openBrowser(url);
+      return;
+    }
+    case 'status': {
+      const store = await import('../src/store.js');
+      const root = requireRoot(store);
+      const members = store.listMembers(root);
+      const tasks = store.listTasks(root).filter((t) => t.status !== 'done');
+      const locks = store.listLocks(root);
+      console.log(`Room: ${root}\n`);
+      console.log('Members:', members.length ? '' : '(none)');
+      for (const m of members) console.log(`  ${m.active ? '\u25cf' : '\u25cb'} ${m.name}  ${[m.model, m.tool].filter(Boolean).join(' \u00b7 ')}`);
+      console.log('\nOpen tasks:', tasks.length ? '' : '(none)');
+      for (const t of tasks) console.log(`  #${t.id} [${t.status}${t.owner ? ' \u00b7 ' + t.owner : ''}] ${t.title}`);
+      console.log('\nLocks:', locks.length ? '' : '(none)');
+      for (const l of locks) console.log(`  ${l.path} \u00b7 ${l.owner}`);
+      console.log('\nLast messages:');
+      for (const m of store.readMessages(root).slice(-5)) console.log('  ' + store.formatMessage(m));
+      console.log(`\n${store.readBrainFile(root, 'STATE.md', 4000)}`);
+      return;
+    }
+    case 'say': {
+      const store = await import('../src/store.js');
+      const root = requireRoot(store);
+      const to = opt('--to', '');
+      const words = rest.filter((a, i) => a !== '--to' && rest[i - 1] !== '--to');
+      const m = store.post(root, { from: 'user', to: to ? [to] : [], text: words.join(' ') });
+      console.log(`sent #${m.n} to ${m.to.join(', ')}`);
+      return;
+    }
+    case 'version': case '-v': case '--version':
+      return console.log(VERSION);
+    case 'help': case '-h': case '--help':
+      return console.log(HELP);
+    default:
+      console.error(HELP);
+      process.exitCode = 1;
+  }
+}
+
+function requireRoot(store) {
+  const root = store.findRoot();
+  if (!root) { console.error('No .brain/ folder here or above. Run "chattochat init" in your project first.'); process.exit(1); }
+  return root;
+}
+
+function openBrowser(url) {
+  const [bin, args] = process.platform === 'darwin' ? ['open', [url]]
+    : process.platform === 'win32' ? ['cmd', ['/c', 'start', '', url]] : ['xdg-open', [url]];
+  try { spawn(bin, args, { stdio: 'ignore', detached: true }).on('error', () => {}).unref(); } catch { /* print-only */ }
+}
+
+main().catch((e) => { console.error(`chattochat: ${e.message}`); process.exitCode = 1; });

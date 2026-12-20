@@ -1,0 +1,360 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ChatToChat</title>
+<style>
+  :root {
+    --bg: #0F172A; --surface: #1B2336; --muted: #272F42; --border: #3A4559;
+    --fg: #F8FAFC; --fg-2: #A8B5C8; --accent: #22C55E; --on-accent: #0F172A;
+    --danger: #F87171; --warn: #FBBF24; --ring: #FFFFFF; --user: #1E3A5F;
+    --mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    --sans: "IBM Plex Sans", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+    --r: 8px; --s1: 4px; --s2: 8px; --s3: 12px; --s4: 16px; --s5: 24px;
+    --t: 160ms cubic-bezier(.2,.7,.2,1);
+    color-scheme: dark;
+  }
+  @media (prefers-color-scheme: light) {
+    :root { --bg: #F8FAFC; --surface: #FFFFFF; --muted: #EEF2F7; --border: #CBD5E1;
+      --fg: #0F172A; --fg-2: #475569; --accent: #15803D; --on-accent: #FFFFFF;
+      --danger: #B91C1C; --warn: #A16207; --ring: #0F172A; --user: #E0ECFF; color-scheme: light; }
+  }
+  * { box-sizing: border-box; }
+  html, body { height: 100%; margin: 0; }
+  body { background: var(--bg); color: var(--fg); font: 14px/1.5 var(--sans); display: flex; flex-direction: column; min-height: 100dvh; }
+  button, select, textarea, input { font: inherit; color: inherit; }
+  :focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; border-radius: 4px; }
+  .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+  svg.i { width: 16px; height: 16px; flex: none; stroke: currentColor; fill: none; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+
+  header { min-width: 0; display: flex; align-items: center; gap: var(--s3); padding: var(--s3) var(--s4); border-bottom: 1px solid var(--border); }
+  header h1 { font: 600 14px/1.2 var(--mono); margin: 0; letter-spacing: .02em; }
+  header .proj { color: var(--fg-2); font: 12px var(--mono); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; flex: 1; }
+  .conn { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; color: var(--fg-2); white-space: nowrap; }
+  .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--fg-2); flex: none; }
+  .dot.on { background: var(--accent); }
+  .dot.off { background: var(--danger); }
+
+  nav[role=tablist] { display: flex; gap: var(--s1); padding: 0 var(--s3); border-bottom: 1px solid var(--border); }
+  nav button { background: none; border: 0; border-bottom: 2px solid transparent; padding: var(--s2) var(--s3); min-height: 40px;
+    color: var(--fg-2); cursor: pointer; display: inline-flex; align-items: center; gap: 6px; transition: color var(--t), border-color var(--t); }
+  nav button[aria-selected=true] { color: var(--fg); border-bottom-color: var(--accent); }
+  nav button:hover { color: var(--fg); }
+  .count { font: 11px var(--mono); background: var(--muted); padding: 0 6px; border-radius: 10px; }
+
+  main { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+  [role=tabpanel] { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+  [role=tabpanel][hidden] { display: none; }
+
+  .members { display: flex; flex-wrap: wrap; gap: var(--s2); padding: var(--s2) var(--s4); border-bottom: 1px solid var(--border); }
+  .chip { display: inline-flex; align-items: center; gap: 6px; padding: 2px 10px 2px 8px; border-radius: 999px; background: var(--muted);
+    font: 12px var(--mono); border: 1px solid transparent; cursor: pointer; min-height: 28px; }
+  .chip:hover { border-color: var(--border); }
+  .chip .away { color: var(--fg-2); }
+  .empty { color: var(--fg-2); font-size: 13px; padding: var(--s4); }
+
+  #log { flex: 1; overflow-y: auto; padding: var(--s3) var(--s4); display: flex; flex-direction: column; gap: var(--s3); scroll-behavior: smooth; }
+  .msg { display: grid; grid-template-columns: 28px minmax(0, 1fr); gap: 2px var(--s3); align-items: center; animation: in var(--t) both; }
+  @keyframes in { from { opacity: 0; transform: translateY(4px); } }
+  .avatar { width: 28px; height: 28px; border-radius: 6px; display: grid; place-items: center; font: 600 12px var(--mono); color: #0F172A; }
+  .meta { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px var(--s2); font-size: 12px; color: var(--fg-2); }
+  .meta b { font: 600 13px var(--mono); color: var(--fg); }
+  .meta .to { font-family: var(--mono); }
+  .body { grid-column: 2; min-width: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+  .msg.user .body { background: var(--user); padding: var(--s2) var(--s3); border-radius: var(--r); }
+  .msg.system .body { color: var(--fg-2); font-style: italic; }
+  .body code { font: 12.5px var(--mono); background: var(--muted); padding: 1px 4px; border-radius: 4px; }
+  .body pre { font: 12.5px/1.45 var(--mono); background: var(--muted); padding: var(--s2) var(--s3); border-radius: var(--r); overflow-x: auto; margin: var(--s1) 0; white-space: pre; }
+  .mention { color: var(--accent); font-weight: 600; }
+  #jump { position: absolute; right: var(--s4); bottom: 112px; display: none; }
+
+  form.composer { border-top: 1px solid var(--border); padding: var(--s3) var(--s4); display: grid; gap: var(--s2); }
+  .row { display: flex; gap: var(--s2); align-items: center; }
+  label.small { font-size: 12px; color: var(--fg-2); }
+  select, input[type=text] { background: var(--surface); border: 1px solid var(--border); border-radius: 6px; padding: 6px 8px; min-height: 36px; }
+  textarea { flex: 1; min-width: 0; resize: none; background: var(--surface); border: 1px solid var(--border); border-radius: var(--r);
+    padding: var(--s2) var(--s3); min-height: 44px; max-height: 40vh; line-height: 1.45; }
+  .btn { display: inline-flex; align-items: center; justify-content: center; gap: 6px; border: 0; border-radius: var(--r); cursor: pointer;
+    background: var(--accent); color: var(--on-accent); font-weight: 600; padding: 0 var(--s4); min-height: 44px; min-width: 44px; transition: filter var(--t), opacity var(--t); }
+  .btn:hover { filter: brightness(1.08); }
+  .btn:disabled { opacity: .45; cursor: default; }
+  .btn.ghost { background: var(--muted); color: var(--fg); font-weight: 500; min-height: 36px; padding: 0 var(--s3); }
+  .hint { font-size: 12px; color: var(--fg-2); }
+  .error { color: var(--danger); font-size: 13px; min-height: 0; }
+
+  .board { overflow-y: auto; padding: var(--s4); display: grid; gap: var(--s5); align-content: start; }
+  .board h2 { font: 600 12px var(--mono); text-transform: uppercase; letter-spacing: .06em; color: var(--fg-2); margin: 0 0 var(--s2); }
+  .list { display: grid; gap: var(--s2); margin: 0; padding: 0; list-style: none; }
+  .card { background: var(--surface); border: 1px solid var(--border); border-radius: var(--r); padding: var(--s2) var(--s3); display: grid; gap: var(--s1); }
+  .card .top { display: flex; gap: var(--s2); align-items: center; flex-wrap: wrap; }
+  .card .title { font-weight: 500; overflow-wrap: anywhere; }
+  .card .sub { font-size: 12px; color: var(--fg-2); overflow-wrap: anywhere; }
+  .badge { font: 11px var(--mono); padding: 1px 8px; border-radius: 999px; border: 1px solid currentColor; white-space: nowrap; }
+  .st-open { color: var(--fg-2); } .st-claimed { color: var(--warn); } .st-done { color: var(--accent); } .st-blocked { color: var(--danger); }
+  .card.done .title { text-decoration: line-through; color: var(--fg-2); }
+  .addtask { display: flex; flex-wrap: wrap; gap: var(--s2); }
+  .addtask input { flex: 1 1 200px; }
+  #state { overflow: auto; padding: var(--s4); margin: 0; font: 13px/1.55 var(--mono); white-space: pre-wrap; overflow-wrap: anywhere; }
+
+  @media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important; scroll-behavior: auto !important; } }
+</style>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <symbol id="i-chat" viewBox="0 0 24 24"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></symbol>
+  <symbol id="i-board" viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="9" rx="1"/><rect x="14" y="3" width="7" height="5" rx="1"/><rect x="14" y="12" width="7" height="9" rx="1"/><rect x="3" y="16" width="7" height="5" rx="1"/></symbol>
+  <symbol id="i-file" viewBox="0 0 24 24"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6M8 13h8M8 17h6"/></symbol>
+  <symbol id="i-send" viewBox="0 0 24 24"><path d="m22 2-7 20-4-9-9-4z"/><path d="M22 2 11 13"/></symbol>
+  <symbol id="i-down" viewBox="0 0 24 24"><path d="M12 5v14M19 12l-7 7-7-7"/></symbol>
+</svg>
+
+<header>
+  <h1>ChatToChat</h1>
+  <span class="proj" id="proj" title=""></span>
+  <span class="conn" role="status" aria-live="polite"><span class="dot" id="dot" aria-hidden="true"></span><span id="connText"></span></span>
+</header>
+
+<nav role="tablist" aria-label="Views">
+  <button role="tab" id="tab-chat" aria-controls="p-chat" aria-selected="true"><svg class="i" aria-hidden="true"><use href="#i-chat"/></svg><span data-t="chat"></span></button>
+  <button role="tab" id="tab-board" aria-controls="p-board" aria-selected="false" tabindex="-1"><svg class="i" aria-hidden="true"><use href="#i-board"/></svg><span data-t="board"></span> <span class="count" id="taskCount">0</span></button>
+  <button role="tab" id="tab-state" aria-controls="p-state" aria-selected="false" tabindex="-1"><svg class="i" aria-hidden="true"><use href="#i-file"/></svg><span data-t="state"></span></button>
+</nav>
+
+<main>
+  <section role="tabpanel" id="p-chat" aria-labelledby="tab-chat" style="position:relative">
+    <div class="members" id="members" aria-label="Members"></div>
+    <div id="log" role="log" aria-live="polite" aria-relevant="additions" tabindex="0"></div>
+    <button class="btn ghost" id="jump" type="button"><svg class="i" aria-hidden="true"><use href="#i-down"/></svg><span data-t="newMsgs"></span></button>
+    <form class="composer" id="composer">
+      <div class="row">
+        <label class="small" for="to" data-t="to"></label>
+        <select id="to"></select>
+      </div>
+      <div class="row">
+        <label class="sr" for="text" data-t="message"></label>
+        <textarea id="text" rows="1" maxlength="8000"></textarea>
+        <button class="btn" id="send" type="submit"><svg class="i" aria-hidden="true"><use href="#i-send"/></svg><span class="sr" data-t="send"></span></button>
+      </div>
+      <div class="hint" data-t="hint"></div>
+      <div class="error" id="err" role="alert"></div>
+    </form>
+  </section>
+
+  <section role="tabpanel" id="p-board" aria-labelledby="tab-board" hidden>
+    <div class="board">
+      <div>
+        <h2 data-t="tasks"></h2>
+        <form class="addtask" id="addTask">
+          <label class="sr" for="taskTitle" data-t="newTask"></label>
+          <input type="text" id="taskTitle" maxlength="200" required>
+          <label class="sr" for="taskWho" data-t="assignee"></label>
+          <select id="taskWho"></select>
+          <button class="btn ghost" type="submit" data-t="add"></button>
+        </form>
+        <div class="error" id="taskErr" role="alert"></div>
+        <ul class="list" id="tasks" style="margin-top:var(--s3)"></ul>
+      </div>
+      <div><h2 data-t="membersH"></h2><ul class="list" id="memberCards"></ul></div>
+      <div><h2 data-t="locks"></h2><ul class="list" id="locks"></ul></div>
+    </div>
+  </section>
+
+  <section role="tabpanel" id="p-state" aria-labelledby="tab-state" hidden>
+    <pre id="state"></pre>
+  </section>
+</main>
+
+<script>
+(() => {
+  const T = {
+    en: { chat: 'Chat', board: 'Board', state: 'State', to: 'To', everyone: 'Everyone', message: 'Message', send: 'Send',
+      hint: 'Enter to send · Shift+Enter for a new line · @name to mention', newMsgs: 'New messages', tasks: 'Tasks', newTask: 'New task',
+      add: 'Add task', assignee: 'Assignee', anyone: 'Anyone', membersH: 'Members', locks: 'File locks', live: 'Live', offline: 'Reconnecting…',
+      noMsgs: 'No messages yet. Ask an agent to join: “join the room”.', noTasks: 'No tasks yet.', noMembers: 'No agents have joined yet.',
+      noLocks: 'No files are locked.', you: 'You', active: 'active', away: 'away', until: 'until', reopen: 'Reopen', done: 'Mark done',
+      emptyState: '.brain/STATE.md is empty.', owner: 'owner', by: 'by' },
+    tr: { chat: 'Sohbet', board: 'Pano', state: 'Durum', to: 'Kime', everyone: 'Herkes', message: 'Mesaj', send: 'Gönder',
+      hint: 'Enter gönderir · Shift+Enter yeni satır · @isim ile seslen', newMsgs: 'Yeni mesajlar', tasks: 'Görevler', newTask: 'Yeni görev',
+      add: 'Görev ekle', assignee: 'Kime', anyone: 'Herhangi biri', membersH: 'Üyeler', locks: 'Dosya kilitleri', live: 'Canlı', offline: 'Yeniden bağlanıyor…',
+      noMsgs: 'Henüz mesaj yok. Bir modele “odaya katıl” de.', noTasks: 'Henüz görev yok.', noMembers: 'Henüz kimse katılmadı.',
+      noLocks: 'Kilitli dosya yok.', you: 'Sen', active: 'aktif', away: 'uzakta', until: 'şu saate kadar', reopen: 'Yeniden aç', done: 'Bitti işaretle',
+      emptyState: '.brain/STATE.md boş.', owner: 'sahibi', by: 'ekleyen' },
+  };
+  // UI language follows the browser / OS language. To add one, add a key to T
+  // with the same fields; anything missing falls back to English.
+  const L = [...(navigator.languages || []), navigator.language || '']
+    .map((x) => x.toLowerCase().split('-')[0]).find((x) => T[x]) || 'en';
+  const t = (k) => T[L][k] ?? T.en[k] ?? k;
+  document.documentElement.lang = L;
+  document.querySelectorAll('[data-t]').forEach((el) => { el.textContent = t(el.dataset.t); });
+  document.getElementById('text').placeholder = t('message') + '…';
+  document.getElementById('taskTitle').placeholder = t('newTask') + '…';
+
+  const $ = (id) => document.getElementById(id);
+  const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  const PALETTE = ['#60A5FA', '#F472B6', '#34D399', '#FBBF24', '#A78BFA', '#F87171', '#2DD4BF', '#FB923C'];
+  const color = (name) => { let h = 0; for (const c of name) h = (h * 31 + c.charCodeAt(0)) >>> 0; return PALETTE[h % PALETTE.length]; };
+  const time = (iso) => new Date(iso).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+
+  function format(text) {
+    const parts = String(text).split(/```(?:[a-z0-9_-]*\n)?([\s\S]*?)```/i);
+    return parts.map((p, i) => i % 2
+      ? `<pre>${esc(p.replace(/\n$/, ''))}</pre>`
+      : esc(p).replace(/`([^`\n]+)`/g, '<code>$1</code>').replace(/(^|\s)@([a-z0-9][a-z0-9_-]{0,31})/gi, '$1<span class="mention">@$2</span>')
+    ).join('');
+  }
+
+  let lastN = 0, members = [], tasks = [];
+
+  // ---------- tabs ----------
+  const tabs = [...document.querySelectorAll('[role=tab]')];
+  function select(tab) {
+    tabs.forEach((b) => { const on = b === tab; b.setAttribute('aria-selected', on); b.tabIndex = on ? 0 : -1; $(b.getAttribute('aria-controls')).hidden = !on; });
+    tab.focus();
+  }
+  tabs.forEach((b, i) => {
+    b.addEventListener('click', () => select(b));
+    b.addEventListener('keydown', (e) => {
+      if (e.key === 'ArrowRight' || e.key === 'ArrowLeft') { e.preventDefault(); select(tabs[(i + (e.key === 'ArrowRight' ? 1 : tabs.length - 1)) % tabs.length]); }
+    });
+  });
+
+  // ---------- rendering ----------
+  const log = $('log');
+  const nearBottom = () => log.scrollHeight - log.scrollTop - log.clientHeight < 80;
+
+  function renderMessages(msgs, initial) {
+    if (initial) log.innerHTML = msgs.length ? '' : `<div class="empty">${esc(t('noMsgs'))}</div>`;
+    else if (msgs.length && log.querySelector('.empty')) log.innerHTML = '';
+    const stick = initial || nearBottom();
+    for (const m of msgs) {
+      const isUser = m.from === 'user';
+      const system = /^(left the room\.)$/.test(m.text);
+      const name = isUser ? t('you') : m.from;
+      const member = members.find((x) => x.name === m.from);
+      const to = m.to.includes('all') ? '' : `<span class="to">→ ${esc(m.to.map((x) => x === 'user' ? t('you') : x).join(', '))}</span>`;
+      const el = document.createElement('article');
+      el.className = 'msg' + (isUser ? ' user' : '') + (system ? ' system' : '');
+      el.innerHTML = `<div class="avatar" aria-hidden="true" style="background:${isUser ? 'var(--fg-2)' : color(m.from)}">${esc(name[0].toUpperCase())}</div>
+        <div class="meta"><b>${esc(name)}</b>${member?.model ? `<span>${esc(member.model)}</span>` : ''}${to}<time datetime="${esc(m.ts)}">${time(m.ts)}</time></div>
+        <div class="body">${format(m.text)}</div>`;
+      log.appendChild(el);
+    }
+    if (stick) log.scrollTo({ top: log.scrollHeight, behavior: initial ? 'instant' : 'smooth' });
+    else if (msgs.length) $('jump').style.display = 'inline-flex';
+  }
+  log.addEventListener('scroll', () => { if (nearBottom()) $('jump').style.display = 'none'; });
+  $('jump').addEventListener('click', () => { log.scrollTop = log.scrollHeight; $('jump').style.display = 'none'; });
+
+  function renderMembers() {
+    const box = $('members');
+    box.innerHTML = members.length ? '' : `<span class="hint">${esc(t('noMembers'))}</span>`;
+    for (const m of members) {
+      const b = document.createElement('button');
+      b.type = 'button'; b.className = 'chip';
+      b.title = [m.model, m.tool, m.role].filter(Boolean).join(' · ');
+      b.innerHTML = `<span class="dot ${m.active ? 'on' : ''}" aria-hidden="true"></span><span>${esc(m.name)}</span>${m.active ? '' : `<span class="away">· ${esc(t('away'))}</span>`}`;
+      b.setAttribute('aria-label', `${m.name}, ${m.active ? t('active') : t('away')}. @${m.name}`);
+      b.addEventListener('click', () => { const ta = $('text'); ta.value = `${ta.value}${ta.value && !ta.value.endsWith(' ') ? ' ' : ''}@${m.name} `; ta.focus(); grow(); });
+      box.appendChild(b);
+    }
+    const cards = $('memberCards');
+    cards.innerHTML = members.length ? '' : `<li class="empty">${esc(t('noMembers'))}</li>`;
+    for (const m of members) cards.insertAdjacentHTML('beforeend', `<li class="card"><div class="top"><span class="dot ${m.active ? 'on' : ''}" aria-hidden="true"></span><span class="title">${esc(m.name)}</span><span class="badge ${m.active ? 'st-done' : 'st-open'}">${esc(m.active ? t('active') : t('away'))}</span></div><div class="sub">${esc([m.model, m.tool, m.role].filter(Boolean).join(' · '))}</div></li>`);
+    for (const sel of [$('to'), $('taskWho')]) {
+      const keep = sel.value;
+      sel.innerHTML = `<option value="">${esc(sel.id === 'to' ? t('everyone') : t('anyone'))}</option>` + members.filter((m) => m.status !== 'left').map((m) => `<option value="${esc(m.name)}">${esc(m.name)}</option>`).join('');
+      sel.value = [...sel.options].some((o) => o.value === keep) ? keep : '';
+    }
+  }
+
+  function renderTasks() {
+    const live = tasks.filter((x) => x.status !== 'done');
+    $('taskCount').textContent = live.length;
+    const ul = $('tasks');
+    ul.innerHTML = tasks.length ? '' : `<li class="empty">${esc(t('noTasks'))}</li>`;
+    for (const x of [...live, ...tasks.filter((y) => y.status === 'done')]) {
+      const li = document.createElement('li');
+      li.className = 'card' + (x.status === 'done' ? ' done' : '');
+      li.innerHTML = `<div class="top"><span class="badge st-${esc(x.status)}">${esc(x.status)}</span><span class="title">#${x.id} ${esc(x.title)}</span></div>
+        <div class="sub">${x.owner ? `${esc(t('owner'))}: ${esc(x.owner)} · ` : ''}${esc(t('by'))}: ${esc(x.createdBy === 'user' ? t('you') : x.createdBy)}${x.note ? ` · ${esc(x.note)}` : ''}</div>`;
+      const btn = document.createElement('button');
+      btn.type = 'button'; btn.className = 'btn ghost'; btn.style.justifySelf = 'start';
+      btn.textContent = x.status === 'done' ? t('reopen') : t('done');
+      btn.addEventListener('click', () => api('/api/task/update', { id: x.id, status: x.status === 'done' ? 'open' : 'done' }).catch((e) => { $('taskErr').textContent = e.message; }));
+      li.appendChild(btn);
+      ul.appendChild(li);
+    }
+  }
+
+  function renderLocks(locks) {
+    const ul = $('locks');
+    ul.innerHTML = locks.length ? '' : `<li class="empty">${esc(t('noLocks'))}</li>`;
+    for (const l of locks) ul.insertAdjacentHTML('beforeend', `<li class="card"><div class="title" style="font-family:var(--mono)">${esc(l.path)}</div><div class="sub">${esc(l.owner)} · ${esc(t('until'))} ${time(l.expires)}</div></li>`);
+  }
+
+  // ---------- data ----------
+  async function api(url, body) {
+    const r = await fetch(url, { method: 'POST', headers: { 'content-type': 'application/json', 'x-chattochat': '1' }, body: JSON.stringify(body) });
+    const data = await r.json().catch(() => ({}));
+    if (!r.ok) throw new Error(data.error || `HTTP ${r.status}`);
+    refresh();
+    return data;
+  }
+
+  let busy = false, again = false;
+  async function refresh(initial = false) {
+    if (busy) { again = true; return; }
+    busy = true;
+    try {
+      const r = await fetch(`/api/snapshot?after=${initial ? 0 : lastN}`, { cache: 'no-store' });
+      const s = await r.json();
+      $('proj').textContent = s.project; $('proj').title = s.root;
+      document.title = `${s.project} · ChatToChat`;
+      members = s.members; tasks = s.tasks;
+      renderMembers(); renderTasks(); renderLocks(s.locks);
+      $('state').textContent = s.state || t('emptyState');
+      renderMessages(s.messages, initial);
+      if (s.messages.length) lastN = s.messages[s.messages.length - 1].n;
+      setConn(true);
+    } catch { setConn(false); }
+    finally { busy = false; if (again) { again = false; refresh(); } }
+  }
+
+  function setConn(on) { $('dot').className = 'dot ' + (on ? 'on' : 'off'); $('connText').textContent = on ? t('live') : t('offline'); }
+
+  function connect() {
+    const es = new EventSource('/api/events');
+    es.addEventListener('change', () => refresh());
+    es.onopen = () => setConn(true);
+    es.onerror = () => setConn(false);
+  }
+
+  // ---------- composer ----------
+  const ta = $('text');
+  function grow() { ta.style.height = 'auto'; ta.style.height = Math.min(ta.scrollHeight, innerHeight * 0.4) + 'px'; }
+  ta.addEventListener('input', grow);
+  ta.addEventListener('keydown', (e) => { if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); $('composer').requestSubmit(); } });
+  $('composer').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const text = ta.value.trim();
+    if (!text) return;
+    const btn = $('send'); btn.disabled = true; $('err').textContent = '';
+    try { await api('/api/post', { text, to: $('to').value ? [$('to').value] : [] }); ta.value = ''; grow(); }
+    catch (err) { $('err').textContent = err.message; }
+    finally { btn.disabled = false; ta.focus(); }
+  });
+  $('addTask').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    $('taskErr').textContent = '';
+    try { await api('/api/task', { title: $('taskTitle').value, assignee: $('taskWho').value }); $('taskTitle').value = ''; }
+    catch (err) { $('taskErr').textContent = err.message; }
+  });
+
+  refresh(true).then(connect);
+  setInterval(() => refresh(), 15000); // safety net if events are blocked
+})();
+</script>
+</body>
+</html>

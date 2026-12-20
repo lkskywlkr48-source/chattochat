@@ -1,0 +1,42 @@
+{
+  "name": "chattochat",
+  "version": "0.1.0",
+  "description": "Shared memory and a chat room for AI coding agents: switch models without losing context, and let Claude, Gemini, Codex and others work together in one project folder.",
+  "type": "module",
+  "bin": {
+    "chattochat": "bin/chattochat.js"
+  },
+  "files": [
+    "bin",
+    "src",
+    "templates"
+  ],
+  "scripts": {
+    "test": "node --test test/*.test.js"
+  },
+  "engines": {
+    "node": ">=18"
+  },
+  "keywords": [
+    "ai",
+    "agents",
+    "mcp",
+    "claude-code",
+    "gemini",
+    "codex",
+    "antigravity",
+    "cursor",
+    "handoff",
+    "memory",
+    "multi-agent"
+  ],
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/lkskywlkr48-source/chattochat.git"
+  },
+  "homepage": "https://github.com/lkskywlkr48-source/chattochat#readme",
+  "bugs": {
+    "url": "https://github.com/lkskywlkr48-source/chattochat/issues"
+  }
+}
