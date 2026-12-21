@@ -54,11 +54,12 @@ test('a newcomer does not get old history as unread', () => {
 test('tasks and file locks', () => {
   const dir = tmpProject();
   store.join(dir, 'opus'); store.join(dir, 'gemini');
-  const t = store.addTask(dir, 'opus', { title: 'Build login page' });
+  const t = store.addTask(dir, 'user', { title: 'Build login page' });
   assert.equal(t.status, 'open');
   store.claimTask(dir, 'gemini', t.id);
   assert.throws(() => store.claimTask(dir, 'opus', t.id), /claimed by gemini/);
   store.updateTask(dir, 'gemini', t.id, { status: 'done' });
+  store.reviewTask(dir, 'opus', { id: t.id, verdict: 'approve', comment: 'Opened the page and logged in twice.' });
   assert.equal(store.listTasks(dir)[0].status, 'done');
 
   const a = store.lockPaths(dir, 'opus', ['src/app'], 10);
@@ -118,12 +119,12 @@ test('two agents talk through two MCP server processes', async () => {
     assert.match((await opus.tool('room_post', { text: 'hi' })).text, /not joined/);
     const joined = await opus.tool('room_join', { project_dir: dir, name: 'opus', model: 'claude-opus-5-5', tool: 'Claude Code' });
     assert.match(joined.text, /Goal: test/);
-    await opus.tool('room_task_add', { title: 'Fix the navbar', assignee: 'gemini' });
+    await opus.tool('room_task_add', { title: 'Fix the navbar', assignee: 'gemini' }); // alone in the room: no discussion needed
 
     const g = await gemini.tool('room_join', { project_dir: dir, name: 'gemini', model: 'gemini-3-pro' });
     assert.match(g.text, /#1 \[claimed · gemini\] Fix the navbar/);
     assert.match(g.text, /opus \[LEAD\] \(claude-opus-5-5, Claude Code\): working/);
-    assert.match(g.text, /"opus" leads this room\. You are a member\./);
+    assert.match(g.text, /"opus" leads this room .*You are a member with an equal say/);
     assert.match(joined.text, /You are the LEAD of this room/);
 
     const waiter = gemini.tool('room_wait', { seconds: 10 });
@@ -249,14 +250,52 @@ test('hooks deliver messages and keep a room member from going idle', async () =
   assert.equal(await runHookProc('claude', { hook_event_name: 'Stop', cwd: dir }, 4242), null);
 });
 
-test('hooks let an agent rest when the room has been quiet for a long time', async () => {
+/** Pretend the last `minutes` never happened in this room. */
+function age(dir, minutes) {
+  const room = path.join(dir, '.brain', 'room');
+  const back = (t) => new Date(Date.parse(t) - minutes * 60_000).toISOString();
+  const mf = path.join(room, 'members.json');
+  const members = JSON.parse(fs.readFileSync(mf, 'utf8'));
+  for (const m of Object.values(members)) for (const k of ['joined', 'since', 'lastSeen', 'listeningSince']) if (m[k]) m[k] = back(m[k]);
+  fs.writeFileSync(mf, JSON.stringify(members));
+  const log = path.join(room, 'messages.jsonl');
+  if (fs.existsSync(log)) fs.writeFileSync(log, store.readMessages(dir).map((m) => JSON.stringify({ ...m, ts: back(m.ts) }) + '\n').join(''));
+}
+
+test('agents leave a quiet room instead of waiting forever, but not while somebody works', async () => {
   const dir = tmpProject();
-  store.join(dir, 'opus', { host: 4242 });
+  store.join(dir, 'opus', { host: 4242 }); store.join(dir, 'gemini', { host: 5353 });
   store.post(dir, { from: 'user', text: 'hi' });
-  const old = new Date(Date.now() - 31 * 60_000);
-  fs.utimesSync(path.join(dir, '.brain', 'room', 'messages.jsonl'), old, old);
-  store.inbox(dir, 'opus');
+  store.inbox(dir, 'opus'); store.inbox(dir, 'gemini');
+  age(dir, 11);
+  store.setActivity(dir, 'gemini', 'working');
+  assert.equal(store.shouldLeave(dir, 'opus'), false, 'gemini is still working');
+  store.setActivity(dir, 'gemini', 'listening');
+  assert.equal(store.shouldLeave(dir, 'gemini'), false, 'only just started to listen');
   assert.equal(await runHookProc('claude', { hook_event_name: 'Stop', cwd: dir }, 4242), null);
+  assert.equal(store.listMembers(dir).find((m) => m.name === 'opus').status, 'left');
+  assert.equal(store.unreadCount(dir, 'gemini'), 0, 'a departure wakes nobody');
+  age(dir, 11);
+  assert.equal(store.shouldLeave(dir, 'gemini'), true);
+});
+
+test('room_wait takes an agent out of a quiet room and tells it to stop', async () => {
+  const dir = tmpProject(); const gemini = mcpClient(dir);
+  try {
+    await gemini.tool('room_join', { project_dir: dir, name: 'gemini', model: 'g' });
+    age(dir, 11); store.setActivity(dir, 'gemini', 'listening'); age(dir, 11);
+    const r = await gemini.tool('room_wait', { seconds: 20 });
+    assert.match(r.text, /end your turn/);
+    assert.match((await gemini.tool('room_wait', { seconds: 5 })).text, /not joined/);
+    assert.equal(store.getLead(dir), null);
+  } finally { gemini.close(); }
+});
+
+test('an agent whose window was closed does not keep the lead', () => {
+  const dir = tmpProject();
+  store.join(dir, 'old'); age(dir, 61);
+  store.join(dir, 'fresh');
+  assert.equal(store.getLead(dir), 'fresh');
 });
 
 test('panel actions (used by the IDE extension) act as the user and reject bad input', () => {
@@ -291,4 +330,84 @@ test('init repairs MCP entries and hooks that point into a versioned extension f
   const before = fs.readFileSync(path.join(root, '.mcp.json'), 'utf8');
   execFileSync(process.execPath, [BIN, 'init'], { cwd: root, stdio: 'ignore' });
   assert.equal(fs.readFileSync(path.join(root, '.mcp.json'), 'utf8'), before);
+});
+
+test('agents consult before work, check each other, and the user sees all of it', async () => {
+  const dir = tmpProject();
+  const opus = mcpClient(dir); const gemini = mcpClient(dir);
+  const long = 'I would start with the data model because everything depends on it.';
+  try {
+    await opus.tool('room_join', { project_dir: dir, name: 'opus', model: 'a' });
+    await gemini.tool('room_join', { project_dir: dir, name: 'gemini', model: 'b' });
+    assert.match((await opus.tool('room_task_add', { title: 'Do it', assignee: 'gemini' })).text, /has not discussed/);
+    assert.match((await opus.tool('room_discuss', { kind: 'plan', topic: 'Build it', view: long })).text, /Waiting for the view of: gemini/);
+    assert.match((await opus.tool('room_decide', { id: 1, decision: long })).text, /still waiting for the view of gemini/);
+    assert.match((await opus.tool('room_task_add', { title: 'Do it', discussion: 1 })).text, /still open/);
+
+    assert.match((await gemini.tool('room_status')).text, /Give your view on discussion #1/);
+    assert.match((await gemini.tool('room_view', { id: 1, stance: 'agree', view: 'ok' })).text, /needs substance/);
+    await gemini.tool('room_view', { id: 1, stance: 'disagree', view: '@opus the storage format is the real risk, test that first.' });
+    assert.match((await opus.tool('room_decide', { id: 1, decision: 'Storage format first, as gemini proposed, then the model.' })).text, /decided/);
+
+    await opus.tool('room_task_add', { title: 'Storage', assignee: 'opus', discussion: 1 });
+    assert.match((await opus.tool('room_task_update', { id: 1, status: 'done', note: 'works' })).text, /another member to check/);
+    assert.match((await opus.tool('room_review', { id: 1, verdict: 'approve', comment: long })).text, /cannot review your own/);
+    await gemini.tool('room_review', { id: 1, verdict: 'changes', comment: 'I ran it and an empty file crashes the loader.' });
+    assert.equal(store.listTasks(dir)[0].status, 'claimed');
+    await opus.tool('room_task_update', { id: 1, status: 'done' });
+    await gemini.tool('room_review', { id: 1, verdict: 'approve', comment: 'I ran it again, the empty file loads now.' });
+    assert.equal(store.listTasks(dir)[0].status, 'done');
+    assert.match((await opus.tool('room_task_add', { title: 'More', discussion: 1 })).text, /needs a new discussion/);
+
+    const msgs = store.readMessages(dir);
+    assert.ok(msgs.every((m) => m.to.includes('all')), 'the whole discussion is public');
+    assert.deepEqual(msgs.map((m) => m.thread).filter(Boolean),
+      ['plan #1', 'disagree #1', 'decision #1', 'check #1', 'changes #1', 'check #1', 'approved #1']);
+  } finally { opus.close(); gemini.close(); }
+});
+
+test('a silent member cannot block the others forever', () => {
+  const dir = tmpProject();
+  const text = 'A complete sentence with enough words to count.';
+  store.join(dir, 'opus'); store.join(dir, 'gemini');
+  store.openDiscussion(dir, 'opus', { kind: 'help', topic: 'x', view: text });
+  assert.throws(() => store.decideDiscussion(dir, 'opus', { id: 1, decision: text }), /still waiting/);
+  const file = path.join(dir, '.brain', 'room', 'discussions.json');
+  const list = JSON.parse(fs.readFileSync(file, 'utf8'));
+  list[0].created = new Date(Date.now() - 6 * 60_000).toISOString();
+  fs.writeFileSync(file, JSON.stringify(list));
+  assert.deepEqual(store.decideDiscussion(dir, 'opus', { id: 1, decision: text }).missing, ['gemini']);
+
+  // Same for reviews; and a member who left is not waited for.
+  store.addTask(dir, 'user', { title: 't', assignee: 'opus' });
+  assert.equal(store.updateTask(dir, 'opus', 1, { status: 'done' }).status, 'review');
+  store.leave(dir, 'gemini');
+  const t = store.updateTask(dir, 'opus', 1, { status: 'done' });
+  assert.equal(t.status, 'done');
+  assert.equal(t.unreviewed, true);
+});
+
+test('an "invent" round needs the known ways listed and a new idea from everyone', () => {
+  const dir = tmpProject();
+  const text = 'A complete sentence with enough words to count.';
+  store.join(dir, 'opus'); store.join(dir, 'gemini');
+  assert.throws(() => store.openDiscussion(dir, 'opus', { kind: 'invent', topic: 'x', view: text }), /already tried/);
+  store.openDiscussion(dir, 'opus', { kind: 'invent', topic: 'x', view: text, known: text });
+  assert.throws(() => store.addView(dir, 'gemini', { id: 1, stance: 'agree', view: text }), /your own different idea/);
+  store.addView(dir, 'gemini', { id: 1, stance: 'alternative', view: text });
+  store.addView(dir, 'gemini', { id: 1, stance: 'agree', view: text });
+  store.decideDiscussion(dir, 'opus', { id: 1, decision: text });
+  assert.equal(store.addTask(dir, 'opus', { title: 'test it', discussion: 1 }).discussion, 1);
+});
+
+test('a waiting agent stays while another is in the middle of a long task', () => {
+  const dir = tmpProject();
+  store.join(dir, 'opus'); store.join(dir, 'gemini');
+  store.setActivity(dir, 'opus', 'listening');
+  age(dir, 15);
+  assert.equal(store.shouldLeave(dir, 'opus'), true);
+  store.addTask(dir, 'user', { title: 'long run', assignee: 'gemini' });
+  assert.equal(store.shouldLeave(dir, 'opus'), false);
+  age(dir, 20);
+  assert.equal(store.shouldLeave(dir, 'opus'), true);
 });

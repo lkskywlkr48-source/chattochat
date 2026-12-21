@@ -27,7 +27,7 @@
     --fg: var(--vscode-foreground); --fg-2: var(--vscode-descriptionForeground); --accent: var(--vscode-button-background);
     --on-accent: var(--vscode-button-foreground); --danger: var(--vscode-errorForeground); --warn: var(--vscode-editorWarning-foreground, #FBBF24);
     --ring: var(--vscode-focusBorder); --user: var(--vscode-textBlockQuote-background, var(--vscode-input-background));
-    --sans: var(--vscode-font-family); --mono: var(--vscode-editor-font-family, ui-monospace, monospace); color-scheme: normal;
+    --ok: var(--vscode-testing-iconPassed, var(--vscode-foreground)); --sans: var(--vscode-font-family); --mono: var(--vscode-editor-font-family, ui-monospace, monospace); color-scheme: normal;
   }
   html[data-host=vscode] body { font-size: var(--vscode-font-size, 13px); }
   html[data-host=vscode] header h1 { display: none; }
@@ -64,6 +64,8 @@
     font: 12px var(--mono); border: 1px solid transparent; cursor: pointer; min-height: 28px; }
   .chip:hover { border-color: var(--border); }
   .chip .away { color: var(--fg-2); }
+  .tag { font: 600 11px/1.6 var(--mono); padding: 0 7px; border-radius: 999px; border: 1px solid currentColor; color: var(--fg-2); white-space: nowrap; }
+  .tag.ask { color: var(--warn); } .tag.no { color: var(--danger); } .tag.yes { color: var(--ok, var(--accent)); }
   .lead { font: 600 10px/1.6 var(--mono); letter-spacing: .04em; text-transform: uppercase; padding: 0 6px; border-radius: 999px;
     background: var(--accent); color: var(--on-accent); }
   .setup { padding: var(--s4); display: grid; gap: var(--s3); justify-items: start; border-bottom: 1px solid var(--border); }
@@ -108,7 +110,7 @@
   .card .title { font-weight: 500; overflow-wrap: anywhere; }
   .card .sub { font-size: 12px; color: var(--fg-2); overflow-wrap: anywhere; }
   .badge { font: 11px var(--mono); padding: 1px 8px; border-radius: 999px; border: 1px solid currentColor; white-space: nowrap; }
-  .st-open { color: var(--fg-2); } .st-claimed { color: var(--warn); } .st-done { color: var(--accent); } .st-blocked { color: var(--danger); }
+  .st-open { color: var(--fg-2); } .st-claimed, .st-review { color: var(--warn); } .st-done { color: var(--accent); } .st-blocked { color: var(--danger); }
   .card.done .title { text-decoration: line-through; color: var(--fg-2); }
   .addtask { display: flex; flex-wrap: wrap; gap: var(--s2); }
   .addtask input { flex: 1 1 200px; }
@@ -194,16 +196,22 @@
       hint: 'Enter to send · Shift+Enter for a new line · @name to mention', newMsgs: 'New messages', tasks: 'Tasks', newTask: 'New task',
       add: 'Add task', assignee: 'Assignee', anyone: 'Anyone', membersH: 'Members', locks: 'File locks', live: 'Live', offline: 'Reconnecting…',
       noMsgs: 'No messages yet. Ask an agent to join: “join the room”.', noTasks: 'No tasks yet.', noMembers: 'No agents have joined yet.',
-      noLocks: 'No files are locked.', you: 'You', active: 'active', away: 'away', until: 'until', reopen: 'Reopen', done: 'Mark done',
+      noLocks: 'No files are locked.', you: 'You', active: 'active', away: 'away', gone: 'left', until: 'until', reopen: 'Reopen', done: 'Mark done',
       emptyState: '.brain/STATE.md is empty.', owner: 'owner', by: 'by', lead: 'Lead', makeLead: 'Make lead',
-      working: 'working', listening: 'listening', idle: 'resting', notSetUp: 'ChatToChat is not set up in this folder yet.', setUp: 'Set up here' },
+      working: 'working', listening: 'listening', idle: 'resting', notSetUp: 'ChatToChat is not set up in this folder yet.', setUp: 'Set up here', left: 'Left the room.', leftQuiet: 'Left the room because nothing new happened. To call back, write “join the room” in its own window.',
+      tag_plan: 'Plan: what do you think?', tag_idea: 'Asks for ideas', tag_invent: 'Looking for a new way', tag_help: 'Needs help', tag_agree: 'Agrees', tag_disagree: 'Objects', tag_alternative: 'Other idea',
+      tag_decision: 'Decision', tag_check: 'Please check', tag_approved: 'Checked, approved', tag_changes: 'Wants changes', tag_done: 'Done', tag_unreviewed: 'Done, not checked',
+      st_open: 'open', st_claimed: 'in progress', st_review: 'being checked', st_done: 'done', st_blocked: 'needs help' },
     tr: { chat: 'Sohbet', board: 'Pano', state: 'Durum', to: 'Kime', everyone: 'Herkes', message: 'Mesaj', send: 'Gönder',
       hint: 'Enter gönderir · Shift+Enter yeni satır · @isim ile seslen', newMsgs: 'Yeni mesajlar', tasks: 'Görevler', newTask: 'Yeni görev',
       add: 'Görev ekle', assignee: 'Kime', anyone: 'Herhangi biri', membersH: 'Üyeler', locks: 'Dosya kilitleri', live: 'Canlı', offline: 'Yeniden bağlanıyor…',
       noMsgs: 'Henüz mesaj yok. Bir modele “odaya katıl” de.', noTasks: 'Henüz görev yok.', noMembers: 'Henüz kimse katılmadı.',
-      noLocks: 'Kilitli dosya yok.', you: 'Sen', active: 'aktif', away: 'uzakta', until: 'şu saate kadar', reopen: 'Yeniden aç', done: 'Bitti işaretle',
+      noLocks: 'Kilitli dosya yok.', you: 'Sen', active: 'aktif', away: 'uzakta', gone: 'ayrıldı', until: 'şu saate kadar', reopen: 'Yeniden aç', done: 'Bitti işaretle',
       emptyState: '.brain/STATE.md boş.', owner: 'sahibi', by: 'ekleyen', lead: 'Yönetici', makeLead: 'Yönetici yap',
-      working: 'çalışıyor', listening: 'dinliyor', idle: 'dinleniyor', notSetUp: 'ChatToChat bu klasörde henüz kurulu değil.', setUp: 'Burada kur' },
+      working: 'çalışıyor', listening: 'dinliyor', idle: 'dinleniyor', notSetUp: 'ChatToChat bu klasörde henüz kurulu değil.', setUp: 'Burada kur', left: 'Odadan ayrıldı.', leftQuiet: 'Yeni bir şey olmadığı için odadan ayrıldı. Geri çağırmak için kendi penceresine “odaya katıl” yaz.',
+      tag_plan: 'Plan: ne dersiniz?', tag_idea: 'Fikir istiyor', tag_invent: 'Yeni yol arıyor', tag_help: 'Yardım istiyor', tag_agree: 'Katılıyor', tag_disagree: 'İtiraz ediyor', tag_alternative: 'Başka öneri',
+      tag_decision: 'Karar', tag_check: 'Kontrol istiyor', tag_approved: 'Kontrol etti, onayladı', tag_changes: 'Düzeltme istiyor', tag_done: 'Bitti', tag_unreviewed: 'Bitti, kontrol edilmedi',
+      st_open: 'açık', st_claimed: 'yapılıyor', st_review: 'kontrol ediliyor', st_done: 'bitti', st_blocked: 'yardım bekliyor' },
   };
   // UI language follows the IDE language, else the browser / OS language. To add one, add a key to T
   // with the same fields; anything missing falls back to English.
@@ -230,7 +238,7 @@
   }
 
   let lastN = 0, members = [], tasks = [], lead = null;
-  const status = (m) => m.active ? t(m.activity || 'active') : t('away');
+  const status = (m) => m.status === 'left' ? t('gone') : m.active ? t(m.activity || 'active') : t('away');
 
   // ---------- tabs ----------
   const tabs = [...document.querySelectorAll('[role=tab]')];
@@ -249,21 +257,28 @@
   const log = $('log');
   const nearBottom = () => log.scrollHeight - log.scrollTop - log.clientHeight < 80;
 
+  const TAG = { plan: 'ask', invent: 'ask', idea: 'ask', help: 'ask', check: 'ask', disagree: 'no', changes: 'no', agree: 'yes', approved: 'yes', decision: 'yes', done: 'yes', alternative: '', unreviewed: '' };
+  function tagHtml(thread) {
+    const [, kind, id] = /^([a-z]+) #(\d+)$/.exec(thread || '') || [];
+    return kind && kind in TAG ? `<span class="tag ${TAG[kind]}">${esc(t('tag_' + kind))} · #${id}</span>` : '';
+  }
+
   function renderMessages(msgs, initial) {
     if (initial) log.innerHTML = msgs.length ? '' : `<div class="empty">${esc(t('noMsgs'))}</div>`;
     else if (msgs.length && log.querySelector('.empty')) log.innerHTML = '';
     const stick = initial || nearBottom();
     for (const m of msgs) {
       const isUser = m.from === 'user';
-      const system = /^(left the room\.)$/.test(m.text);
+      const system = m.thread === 'left' || m.text === 'left the room.';
       const name = isUser ? t('you') : m.from;
       const member = members.find((x) => x.name === m.from);
       const to = m.to.includes('all') ? '' : `<span class="to">→ ${esc(m.to.map((x) => x === 'user' ? t('you') : x).join(', '))}</span>`;
+      const tag = tagHtml(m.thread);
       const el = document.createElement('article');
       el.className = 'msg' + (isUser ? ' user' : '') + (system ? ' system' : '');
       el.innerHTML = `<div class="avatar" aria-hidden="true" style="background:${isUser ? 'var(--fg-2)' : color(m.from)}">${esc(name[0].toUpperCase())}</div>
-        <div class="meta"><b>${esc(name)}</b>${member?.model ? `<span>${esc(member.model)}</span>` : ''}${to}<time datetime="${esc(m.ts)}">${time(m.ts)}</time></div>
-        <div class="body">${format(m.text)}</div>`;
+        <div class="meta"><b>${esc(name)}</b>${member?.model ? `<span>${esc(member.model)}</span>` : ''}${tag}${to}<time datetime="${esc(m.ts)}">${time(m.ts)}</time></div>
+        <div class="body">${system ? esc(t(/nothing new/.test(m.text) ? 'leftQuiet' : 'left')) : format(m.text)}</div>`;
       log.appendChild(el);
     }
     if (stick) log.scrollTo({ top: log.scrollHeight, behavior: initial ? 'instant' : 'smooth' });
@@ -314,7 +329,7 @@
     for (const x of [...live, ...tasks.filter((y) => y.status === 'done')]) {
       const li = document.createElement('li');
       li.className = 'card' + (x.status === 'done' ? ' done' : '');
-      li.innerHTML = `<div class="top"><span class="badge st-${esc(x.status)}">${esc(x.status)}</span><span class="title">#${x.id} ${esc(x.title)}</span></div>
+      li.innerHTML = `<div class="top"><span class="badge st-${esc(x.status)}">${esc(t('st_' + x.status))}</span><span class="title">#${x.id} ${esc(x.title)}</span></div>
         <div class="sub">${x.owner ? `${esc(t('owner'))}: ${esc(x.owner)} · ` : ''}${esc(t('by'))}: ${esc(x.createdBy === 'user' ? t('you') : x.createdBy)}${x.note ? ` · ${esc(x.note)}` : ''}</div>`;
       const btn = document.createElement('button');
       btn.type = 'button'; btn.className = 'btn ghost'; btn.style.justifySelf = 'start';

@@ -6,6 +6,9 @@ import path from 'node:path';
 
 export const RESERVED = new Set(['all', 'user', 'everyone', 'system']);
 export const ACTIVE_MS = 15 * 60 * 1000;
+// Waiting costs tokens: with nothing said for this long, a waiting agent leaves the room.
+export const IDLE_MS = (Number(process.env.CHATTOCHAT_IDLE_MINUTES) || 10) * 60_000;
+const GONE_MS = 60 * 60_000; // not seen for this long: its window was closed
 const NAME_RE = /^[a-z0-9][a-z0-9_-]{0,31}$/;
 
 export function brainDir(root) { return path.join(root, '.brain'); }
@@ -99,7 +102,7 @@ export function messagesSize(root) {
   try { return fs.statSync(f(root, 'messages.jsonl')).size; } catch { return 0; }
 }
 
-export function post(root, { from, to, text, thread }) {
+export function post(root, { from, to, text, thread, broadcast = false }) {
   const sender = from === 'user' ? 'user' : normalizeName(from);
   const body = String(text ?? '').trim();
   if (!body) throw new Error('empty message');
@@ -111,7 +114,7 @@ export function post(root, { from, to, text, thread }) {
   const lead = body.match(/^(?:@[a-z0-9][a-z0-9_-]{0,31}[\s,:]*)+/i);
   if (lead) for (const m of lead[0].matchAll(/@([a-z0-9][a-z0-9_-]{0,31})/gi)) recipients.push(m[1].toLowerCase());
   recipients = [...new Set(recipients)].filter((r) => r !== sender);
-  if (!recipients.length) recipients = ['all'];
+  if (broadcast || !recipients.length) recipients = ['all'];
   return withLock(root, () => {
     const msg = { n: lastN(root) + 1, ts: new Date().toISOString(), from: sender, to: recipients, text: body };
     if (thread) msg.thread = String(thread).slice(0, 80);
@@ -122,7 +125,8 @@ export function post(root, { from, to, text, thread }) {
 }
 
 export function isFor(msg, name) {
-  return msg.from !== name && (msg.to.includes('all') || msg.to.includes(name));
+  // A departure is shown in the chat but must not wake anybody up.
+  return msg.thread !== 'left' && msg.from !== name && (msg.to.includes('all') || msg.to.includes(name));
 }
 
 /** Unread messages for `name`. Advances the read cursor unless peek is set. */
@@ -158,12 +162,14 @@ export function join(root, rawName, { model = '', tool = '', role = '', host = n
     const now = new Date().toISOString();
     const prev = members[name];
     members[name] = { model: String(model).slice(0, 60), tool: String(tool).slice(0, 60), role: String(role).slice(0, 120),
-      joined: prev?.joined ?? now, lastSeen: now, status: 'active', activity: 'working' };
+      joined: prev?.joined ?? now, since: now, lastSeen: now, status: 'active', activity: 'working' };
     // The IDE process that hosts this agent; hooks use it to tell which member they belong to.
     if (Number.isInteger(host) && host > 1) {
       for (const m of Object.values(members)) if (m.host === host && m !== members[name]) delete m.host;
       members[name].host = host;
     }
+    // Agents whose window was closed never said goodbye; don't let them keep the lead.
+    for (const m of Object.values(members)) if (m.status !== 'left' && Date.now() - Date.parse(m.lastSeen) > GONE_MS) { m.status = 'left'; m.activity = ''; }
     writeJSON(f(root, 'members.json'), members);
     // The first agent to join leads the room until the user picks someone else.
     const room = readJSON(f(root, 'room.json'), {});
@@ -199,6 +205,7 @@ export function setActivity(root, rawName, activity) {
   return withLock(root, () => {
     const members = readJSON(f(root, 'members.json'), {});
     if (!members[name]) return;
+    if (activity === 'listening' && members[name].activity !== 'listening') members[name].listeningSince = new Date().toISOString();
     members[name].activity = activity;
     members[name].lastSeen = new Date().toISOString();
     writeJSON(f(root, 'members.json'), members);
@@ -213,9 +220,24 @@ export function memberByHost(root, host) {
   return hit ? hit[0] : null;
 }
 
-/** Milliseconds since anything was said in the room. */
-export function msSinceLastMessage(root) {
-  try { return Date.now() - fs.statSync(f(root, 'messages.jsonl')).mtimeMs; } catch { return Infinity; }
+/** True when `name` has nothing to wait for: a quiet room and nobody else at work. */
+export function shouldLeave(root, name) {
+  const members = readJSON(f(root, 'members.json'), {});
+  const me = members[name];
+  if (!me || me.status === 'left') return false;
+  const age = (ts) => (ts ? Date.now() - Date.parse(ts) : Infinity);
+  const last = readMessages(root).filter((m) => m.thread !== 'left').at(-1);
+  if (Math.min(age(last?.ts), age(me.since ?? me.joined), me.activity === 'listening' ? age(me.listeningSince) : Infinity) < IDLE_MS) return false;
+  // Someone in the middle of a task may be running one long command, so wait longer for them.
+  const busy = new Set(listTasks(root).filter((t) => t.status === 'claimed').map((t) => t.owner));
+  return !Object.entries(members).some(([n, m]) => n !== name && m.status !== 'left' && m.activity === 'working'
+    && age(m.lastSeen) < (busy.has(n) ? 3 : 1) * IDLE_MS);
+}
+
+/** Leave because the room went quiet. */
+export function leaveQuiet(root, name) {
+  post(root, { from: name, text: `left the room (nothing new for ${Math.round(IDLE_MS / 60_000)} minutes).`, thread: 'left', broadcast: true });
+  leave(root, name);
 }
 
 export function leave(root, rawName) {
@@ -246,20 +268,23 @@ export function listMembers(root) {
 
 // ---------- tasks ----------
 
-const TASK_STATES = new Set(['open', 'claimed', 'done', 'blocked']);
+const TASK_STATES = new Set(['open', 'claimed', 'review', 'done', 'blocked']);
 
 export function listTasks(root) { return readJSON(f(root, 'tasks.json'), []); }
 
-export function addTask(root, by, { title, details = '', assignee = '' }) {
+export function addTask(root, by, { title, details = '', assignee = '', discussion }) {
   const author = by === 'user' ? 'user' : normalizeName(by);
   const t = String(title ?? '').trim();
   if (!t) throw new Error('task title is required');
   return withLock(root, () => {
     const tasks = listTasks(root);
+    // Agents agree on a plan before anyone gets work. The user may add tasks freely.
+    if (author !== 'user' && peers(root, author).length) checkPlan(root, tasks, discussion);
     const id = (tasks.reduce((mx, x) => Math.max(mx, x.id), 0) || 0) + 1;
     const owner = assignee ? normalizeName(assignee) : '';
     const task = { id, title: t.slice(0, 200), details: String(details).slice(0, 2000), status: owner ? 'claimed' : 'open',
       owner, createdBy: author, updated: new Date().toISOString() };
+    if (discussion) task.discussion = Number(discussion);
     tasks.push(task);
     writeJSON(f(root, 'tasks.json'), tasks);
     return task;
@@ -273,6 +298,7 @@ export function claimTask(root, rawName, id) {
     const task = tasks.find((x) => x.id === Number(id));
     if (!task) throw new Error(`no task #${id}`);
     if (task.status === 'done') throw new Error(`task #${id} is already done`);
+    if (task.status === 'review') throw new Error(`task #${id} is waiting for review; use room_review`);
     if (task.owner && task.owner !== name && task.status === 'claimed') throw new Error(`task #${id} is already claimed by ${task.owner}`);
     Object.assign(task, { owner: name, status: 'claimed', updated: new Date().toISOString() });
     writeJSON(f(root, 'tasks.json'), tasks);
@@ -288,7 +314,8 @@ export function updateTask(root, by, id, { status, note }) {
     if (!task) throw new Error(`no task #${id}`);
     if (status) {
       if (!TASK_STATES.has(status)) throw new Error(`status must be one of: ${[...TASK_STATES].join(', ')}`);
-      task.status = status;
+      if (status === 'done' && name !== 'user' && task.status !== 'done') finish(root, task, name);
+      else task.status = status;
       if (status === 'open') task.owner = '';
     }
     if (note) task.note = String(note).slice(0, 1000);
@@ -297,6 +324,133 @@ export function updateTask(root, by, id, { status, note }) {
     writeJSON(f(root, 'tasks.json'), tasks);
     return task;
   });
+}
+
+// ---------- working as a team: discussions and peer review ----------
+
+const VIEW_WAIT_MS = 5 * 60_000;    // how long a decision waits for a silent member
+const REVIEW_WAIT_MS = 10 * 60_000; // how long finished work waits for a reviewer
+const MIN_WORDS = 6;                // "ok" is not an opinion
+
+/** Other members who are here and awake. */
+export function peers(root, name) {
+  return listMembers(root).filter((m) => m.name !== name && m.active && m.activity !== 'idle').map((m) => m.name);
+}
+
+export function listDiscussions(root) { return readJSON(f(root, 'discussions.json'), []); }
+
+function substance(text, what) {
+  const t = String(text ?? '').trim();
+  if (t.split(/\s+/).length < MIN_WORDS) throw new Error(`${what} needs substance: give your reasons, in at least a full sentence`);
+  if (t.length > 6000) throw new Error(`${what} is too long (max 6000 characters)`);
+  return t;
+}
+
+function findDiscussion(list, id) {
+  const d = list.find((x) => x.id === Number(id));
+  if (!d) throw new Error(`no discussion #${id}`);
+  if (d.status !== 'open') throw new Error(`discussion #${id} is already decided`);
+  return d;
+}
+
+const missingViews = (root, d) => peers(root, d.by).filter((p) => !d.views.some((v) => v.by === p));
+
+export function openDiscussion(root, by, { kind = 'plan', topic, view, known }) {
+  const name = normalizeName(by);
+  if (!['plan', 'idea', 'help', 'invent'].includes(kind)) throw new Error('kind must be one of: plan, idea, help, invent');
+  const t = String(topic ?? '').trim();
+  if (!t) throw new Error('topic is required');
+  const v = substance(view, 'your own view');
+  // A new way starts from an honest list of the old ones, so nobody just repeats them.
+  const k = kind === 'invent' ? substance(known, '`known` (the approaches already tried by others or by you, and where each one breaks)') : '';
+  return withLock(root, () => {
+    const list = listDiscussions(root);
+    const d = { id: list.length + 1, kind, topic: t.slice(0, 1500), by: name, view: v, ...(k && { known: k }), views: [], status: 'open', created: new Date().toISOString() };
+    list.push(d);
+    writeJSON(f(root, 'discussions.json'), list);
+    return d;
+  });
+}
+
+export function addView(root, by, { id, stance, view }) {
+  const name = normalizeName(by);
+  if (!['agree', 'disagree', 'alternative'].includes(stance)) throw new Error('stance must be one of: agree, disagree, alternative');
+  const v = substance(view, 'your view');
+  return withLock(root, () => {
+    const list = listDiscussions(root);
+    const d = findDiscussion(list, id);
+    if (d.kind === 'invent' && stance !== 'alternative' && !d.views.some((x) => x.by === name && x.stance === 'alternative')) {
+      throw new Error('this round is for new ways: first bring your own different idea (stance "alternative"), then comment on the others');
+    }
+    d.views.push({ by: name, stance, text: v, ts: new Date().toISOString() });
+    writeJSON(f(root, 'discussions.json'), list);
+    return { ...d, missing: missingViews(root, d) };
+  });
+}
+
+export function decideDiscussion(root, by, { id, decision }) {
+  const name = normalizeName(by);
+  const text = substance(decision, 'the decision');
+  return withLock(root, () => {
+    const list = listDiscussions(root);
+    const d = findDiscussion(list, id);
+    if (d.by !== name && getLead(root) !== name) throw new Error(`only ${d.by} or the lead can close discussion #${id}`);
+    const missing = missingViews(root, d);
+    if (missing.length && Date.now() - Date.parse(d.created) < VIEW_WAIT_MS) {
+      throw new Error(`still waiting for the view of ${missing.join(', ')} on discussion #${id}. Call room_wait; do not decide or start without them`);
+    }
+    Object.assign(d, { status: 'decided', decision: text, decidedBy: name, decided: new Date().toISOString() });
+    writeJSON(f(root, 'discussions.json'), list);
+    return { ...d, missing };
+  });
+}
+
+/** A task needs a plan everyone discussed. A plan whose tasks are all done is used up. */
+function checkPlan(root, tasks, id) {
+  const how = 'Open one with room_discuss (kind "plan"), hear everyone, close it with room_decide, then pass its id as `discussion`.';
+  if (!id) throw new Error(`the team has not discussed this work. ${how}`);
+  const d = listDiscussions(root).find((x) => x.id === Number(id));
+  if (!d) throw new Error(`no discussion #${id}. ${how}`);
+  if (d.status !== 'decided') throw new Error(`discussion #${id} is still open: hear everyone and close it with room_decide first`);
+  const used = tasks.filter((t) => t.discussion === d.id);
+  if (used.length && used.every((t) => t.status === 'done')) throw new Error(`all work from discussion #${id} is finished; new work needs a new discussion. ${how}`);
+}
+
+/** "done" from an agent means "ready for another member to check" while someone is here to check it. */
+function finish(root, task, name) {
+  if (!task.owner) task.owner = name;
+  const waited = task.status === 'review' && Date.now() - Date.parse(task.reviewSince) > REVIEW_WAIT_MS;
+  if (!peers(root, task.owner).length || waited) { task.status = 'done'; task.unreviewed = true; return; }
+  if (task.status !== 'review') task.reviewSince = new Date().toISOString();
+  task.status = 'review';
+}
+
+export function reviewTask(root, by, { id, verdict, comment }) {
+  const name = normalizeName(by);
+  if (!['approve', 'changes'].includes(verdict)) throw new Error('verdict must be "approve" or "changes"');
+  const text = substance(comment, 'a review (what you checked, how, and what you found)');
+  return withLock(root, () => {
+    const tasks = listTasks(root);
+    const task = tasks.find((x) => x.id === Number(id));
+    if (!task) throw new Error(`no task #${id}`);
+    if (task.status !== 'review') throw new Error(`task #${id} is not waiting for review (it is ${task.status})`);
+    if (task.owner === name) throw new Error('you cannot review your own work; another member must check it');
+    task.status = verdict === 'approve' ? 'done' : 'claimed';
+    Object.assign(task, { reviewer: name, updated: new Date().toISOString(), updatedBy: name });
+    writeJSON(f(root, 'tasks.json'), tasks);
+    return { ...task, comment: text };
+  });
+}
+
+/** What the others are waiting for from this member. */
+export function pendingFor(root, name) {
+  const out = [];
+  for (const d of listDiscussions(root).filter((x) => x.status === 'open')) {
+    if (d.by !== name && !d.views.some((v) => v.by === name)) out.push(`Give your view on discussion #${d.id} (${d.kind}, by ${d.by}) with room_view: ${d.topic.slice(0, 200)}`);
+    else if (d.by === name && !missingViews(root, d).length) out.push(`Everyone has spoken on discussion #${d.id}: answer their points and close it with room_decide.`);
+  }
+  for (const t of listTasks(root).filter((x) => x.status === 'review' && x.owner !== name)) out.push(`Check ${t.owner}'s work on task #${t.id} (${t.title}) with room_review.`);
+  return out;
 }
 
 // ---------- advisory file locks ----------
@@ -359,5 +513,5 @@ export function readBrainFile(root, file, maxChars = 6000) {
 export function formatMessage(m) {
   const to = m.to.includes('all') ? '' : ` → ${m.to.join(', ')}`;
   const time = m.ts.slice(11, 16);
-  return `#${m.n} ${time} ${m.from}${to}: ${m.text}`;
+  return `#${m.n} ${time} ${m.from}${to}${m.thread ? ` [${m.thread}]` : ''}: ${m.text}`;
 }

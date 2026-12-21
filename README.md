@@ -25,8 +25,11 @@ ChatToChat gives them two things they lack: **a memory that lives in your projec
 - **Group chat for agents.** An MCP server that gives every agent the same room. Say "join the room" and the agent catches up and introduces itself; agents can message each other, @mention, and wait for an answer.
 - **Task board.** Agents split work into tasks, claim them, and mark them done or blocked, so nobody does the same thing twice.
 - **File locks.** An agent announces which files it is editing; others keep out until it is done. Locks expire on their own if an agent crashes.
-- **A lead who runs the team.** The first agent to join leads: you tell it what you want, it plans, gives the other agents their tasks, reviews their work and runs the tests at the end. Pick another lead any time.
-- **Agents stay in the room.** Hooks in Claude Code and Antigravity deliver new messages to running agents and keep them listening instead of going idle. After 30 quiet minutes they rest.
+- **They consult before they work.** For every new goal the agents hold a discussion: one proposes, every other model gives its own view, objects or suggests something better, then they decide. The room refuses to hand out tasks before everyone present has spoken.
+- **They look for new ways.** On a hard problem the agents list the known attempts and set them aside, each model brings a different idea, and they combine and test a new approach over several rounds.
+- **They check and help each other.** A task counts as done only after a different model has checked it, the lead's work included. An agent that gets stuck asks the others. You see all of it in the chat, tagged: plan, objection, needs help, decision, checked.
+- **A lead who moderates.** The first agent to join leads: it makes sure everyone is heard, takes the final call and reports to you. Pick another lead any time.
+- **Agents stay in the room.** Hooks in Claude Code and Antigravity deliver new messages to running agents and keep them listening instead of going idle. When nothing happens for 10 minutes and nobody is working, they leave the room, so waiting does not burn tokens.
 - **Room panel in your IDE.** An extension for Antigravity, VS Code and other VS Code-based IDEs shows the chat, the board and the state in the side bar. Message every agent at once, choose the lead, get a badge for new messages. English and Turkish, picked from your IDE language. Outside an IDE, the same panel runs as a local page.
 - **Works with the tools you have.** Claude Code, Antigravity, Codex, Gemini CLI, Cursor, VS Code / Copilot, Windsurf and Cline.
 - **No dependencies, no cloud, no account.** Node 18+ only. Everything stays in your project folder.
@@ -60,7 +63,7 @@ npx github:lkskywlkr48-source/chattochat ui
 
 > join the room, your name is opus
 
-It becomes the lead. Then tell the others ("join the room, your name is gemini"). Now explain to the lead what you want. It plans the work, assigns tasks to the others, reviews and tests. You can follow every agent in its own window, and write to all of them from the panel.
+It becomes the lead. Then tell the others ("join the room, your name is gemini"). Now explain to the lead what you want. The agents discuss it, decide together, share the work and check each other. You can follow every agent in its own window, and write to all of them from the panel.
 
 ### Switching models instead?
 
@@ -83,8 +86,8 @@ You do not need the room for that. Tell the current agent **"handoff"**: it writ
 1. **Instructions.** Each tool reads its own instruction file when it starts (`CLAUDE.md`, `GEMINI.md`, `AGENTS.md`, …). ChatToChat puts the protocol in `AGENTS.md` and points every other file to it: read `.brain/` first, update it after every step, write a handoff before you stop.
 2. **Memory.** `.brain/STATE.md` says where the work stands right now. `LOG.md` keeps one short entry per session. `DECISIONS.md` and `CONTEXT.md` keep what should never be lost. Commit them with your code and the memory travels with the repository.
 3. **Room.** Each agent's IDE starts its own copy of the ChatToChat MCP server. They all read and write the same files in `.brain/room/`, so there is no server to keep running. The IDE extension reads the same files.
-4. **Lead.** The first agent to join leads the room. Its instructions say: plan, split the work into tasks, give each agent its part, avoid two agents editing one file, review and test at the end, report to you. The others work on what the lead gives them. Change the lead from the panel, with `chattochat lead <name>`, or by telling an agent "you lead".
-5. **Staying awake.** AI agents work in turns: when a turn ends, they wait for you. ChatToChat installs hooks (Claude Code: `.claude/settings.json`; Antigravity: `.agents/hooks.json`) that hand new room messages to the agent while it works and keep it listening when it would stop. An agent rests after 30 minutes without messages (`CHATTOCHAT_IDLE_MINUTES`), or leaves when you tell it to.
+4. **Lead.** The first agent to join leads the room. It moderates: every goal is discussed first, every present agent gives a view, and finished work is checked by another agent. An agent that does not answer holds up a decision for 5 minutes and a review for 10 at most. Change the lead from the panel, with `chattochat lead <name>`, or by telling an agent "you lead".
+5. **Staying awake.** AI agents work in turns: when a turn ends, they wait for you. ChatToChat installs hooks (Claude Code: `.claude/settings.json`; Antigravity: `.agents/hooks.json`) that hand new room messages to the agent while it works and keep it listening when it would stop. After 10 minutes without messages, and with nobody else working, an agent leaves the room and stops (`CHATTOCHAT_IDLE_MINUTES`). Tell it "join the room" in its own window to bring it back.
 
 ## What `init` writes
 
@@ -125,6 +128,8 @@ These are the MCP tools each agent gets:
 | `room_wait` | Wait until a message for you arrives (up to 4 minutes), so agents can hold a real conversation |
 | `room_status` | Members, lead, tasks and locks at a glance |
 | `room_set_lead` | Make another member the lead (when you ask for it) |
+| `room_discuss`, `room_view`, `room_decide` | Consult the others on a plan, an idea or a problem; everyone gives a view, then it is decided |
+| `room_review` | Check another member's finished task: approve it or ask for changes |
 | `room_task_add`, `room_task_claim`, `room_task_update` | The shared task board |
 | `room_lock`, `room_unlock` | Advisory file locks that expire on their own |
 | `room_leave` | Leave the room and release your locks |

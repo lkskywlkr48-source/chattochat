@@ -22,8 +22,7 @@ function log(root, line) {
   } catch { /* logging must never break a hook */ }
 }
 
-// Let an agent rest when nobody has said anything in the room for this long.
-export const IDLE_MS = Number(process.env.CHATTOCHAT_IDLE_MINUTES || 30) * 60_000;
+const WAITING = (todo) => `The others in the ChatToChat room are waiting for you:\n- ${todo.join('\n- ')}`;
 
 const STAY = (name) => `You are in the ChatToChat room as "${name}" and nothing new has been said. `
   + 'Stay available: call room_wait to listen for messages and keep working on your task when one arrives. '
@@ -65,11 +64,12 @@ export function decide({ client, event, root, name, terminationReason }) {
     if (['USER_CANCELED', 'ERROR', 'MAX_FORCED_INVOCATIONS', 'MAX_TOKEN_BUDGET_EXCEEDED', 'MAX_INVOCATIONS'].includes(terminationReason)) return { kind: 'allow' };
     const msgs = store.inbox(root, name);
     if (msgs.length) return { kind: 'continue', text: deliver(msgs) };
-    if (store.msSinceLastMessage(root) > IDLE_MS) {
-      store.setActivity(root, name, 'idle');
+    if (store.shouldLeave(root, name)) {
+      store.leaveQuiet(root, name);
       return { kind: 'allow' };
     }
-    return { kind: 'continue', text: STAY(name) };
+    const todo = store.pendingFor(root, name);
+    return { kind: 'continue', text: todo.length ? WAITING(todo) : STAY(name) };
   }
   return { kind: 'none' };
 }

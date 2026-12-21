@@ -46,7 +46,7 @@ export function projectRoot(cwd = process.cwd()) {
   catch { return path.resolve(cwd); }
 }
 
-/** Put `body` between markers in `file`: create, append, or (with force) replace. */
+/** Put `body` between markers in `file`: create, append, or update. */
 export function putBlock(file, body, label, force = false) {
   fs.mkdirSync(path.dirname(file), { recursive: true });
   const block = `${START}\n${body.trimEnd()}\n${END}\n`;
@@ -54,8 +54,10 @@ export function putBlock(file, body, label, force = false) {
   const cur = fs.readFileSync(file, 'utf8');
   const s = cur.indexOf(START), e = cur.indexOf(END);
   if (s !== -1 && e > s) {
-    if (!force) return skip(`${label} already set up`);
-    fs.writeFileSync(file, cur.slice(0, s) + block + cur.slice(e + END.length).replace(/^\n/, ''));
+    // The text between the markers is ours: bring it up to date, leave the rest.
+    const next = cur.slice(0, s) + block + cur.slice(e + END.length).replace(/^\n/, '');
+    if (next === cur && !force) return skip(`${label} already set up`);
+    fs.writeFileSync(file, next);
     return ok(`updated ${label}`);
   }
   fs.writeFileSync(file, cur.replace(/\n*$/, '\n\n') + block);

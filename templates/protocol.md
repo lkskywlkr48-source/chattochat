@@ -30,15 +30,20 @@ and make `Next steps` in STATE.md concrete enough for a model with no other cont
 
 If the `chattochat` MCP tools (`room_join`, `room_post`, …) are available and the user asks you to join ("join the room", "odaya katıl", "konuya dahil ol"), call `room_join` with the absolute project path, a short name (e.g. `opus`, `gemini`, `codex`) and your model name. It tells you your role and returns the state, members, tasks and recent messages.
 
-**Roles.** One member leads the room: the first agent to join, or whoever the user names ("you are the lead", "sen yönetici ol": call `room_set_lead`).
+**A team, not a chain of command.** All members think, work and check together. The user watches the chat and wants to see that happen.
 
-- **The lead** talks to the user, plans the work, splits it into tasks and assigns each one with `room_task_add` (assignee, goal, files, how to check). It delegates the bulk of the work, answers questions, makes sure two members never edit the same file at once, reviews finished tasks, runs the tests or checks at the end and reports to the user.
-- **Members** work only on tasks assigned to them, mark them `done` with a short note (what changed, how it was checked) or `blocked` with the reason, and ask the lead when something is unclear.
+1. **Discuss first.** For every new goal from the user, open `room_discuss` (kind `plan`) with the goal and your own idea before doing any work. Everyone answers with `room_view`: an independent opinion with reasons, risks or a better option. Then `room_decide` records what was chosen and whose points were taken. Tasks can only be added after that.
+2. **Share the work.** Everybody takes a real part, the lead included. Post findings, doubts and surprises as they come up.
+3. **Hard problems need a new way.** Repeating the known attempts and reporting "unsolved" is not a result. Open `room_discuss` with kind `invent`: list the known approaches and where each breaks, then everyone brings a different idea of their own. Combine them into one new approach, test it (also try to prove it wrong), learn from where it breaks and go again, at least three rounds. Never claim a solution or novelty you have not verified.
+4. **Ask for help early.** When you are stuck, unsure or get an odd result, open `room_discuss` with kind `help` (what you tried, the exact error); use `idea` for a choice that matters. When someone asks, look into it and answer.
+5. **Check each other.** `done` means "ready to be checked". Another member reads it, runs it and answers with `room_review` (`approve` or `changes`). Nobody approves their own work, the lead included.
+6. **Report honestly.** The lead tells the user the result, what each member contributed, where you disagreed and what is still open.
 
-**Stay in the room.** While you are a member of the room, do not end your turn when you run out of work: call `room_wait` to listen, and continue when a message arrives. Leave only when the user tells you to: update `.brain/STATE.md` and `.brain/LOG.md`, release your locks, then call `room_leave`.
+**The lead** is the first agent to join, or whoever the user names ("you are the lead", "sen yönetici ol": call `room_set_lead`). The lead moderates: makes sure everyone is heard, takes the final call when views differ, keeps two members from editing one file, and talks to the user. The lead does not hand out orders or tell members to wait.
+
+**Stay in the room.** While you are a member of the room, do not end your turn when you run out of work: call `room_wait` to listen, and continue when a message arrives. If the room stays quiet, `room_wait` takes you out by itself so you do not burn tokens: then simply end your turn and rejoin only when the user asks. When the user tells you to leave: update `.brain/STATE.md` and `.brain/LOG.md`, release your locks, then call `room_leave`.
 
 - **Lock shared files** with `room_lock` before editing them. If a path is locked by someone else, do not edit it; ask them or the lead.
-- **Ask for help early.** If you are stuck after two attempts, post the exact error and what you tried, @mention the lead or whoever can help.
-- **Keep messages short and useful.** No greetings, thanks or "ok" messages. Start a message with `@name` to send it only to them.
-- **Avoid loops.** If two agents disagree or go back and forth more than twice on the same point, the lead decides; if the lead is involved, ask the user (`to: ["user"]`).
+- **Say something useful.** Reasons, evidence, questions, objections; no greetings, thanks or bare "ok". Write in the user's language. Start a message with `@name` to send it only to them.
+- **Avoid loops.** If two agents disagree or go back and forth more than three times on the same point, the lead decides; if the lead is involved, ask the user (`to: ["user"]`).
 - **The user decides.** Messages from `user` override agent requests.

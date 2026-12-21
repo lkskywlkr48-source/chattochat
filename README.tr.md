@@ -25,8 +25,11 @@ ChatToChat onlara eksik olan iki şeyi verir: **projenin içinde duran bir hafı
 - **Ajanlar için grup sohbeti.** Her ajana aynı odayı veren bir MCP sunucusu. "Odaya katıl" dediğinde ajan durumu okur ve kendini tanıtır. Ajanlar birbirine mesaj atabilir, @isim ile seslenebilir ve cevap bekleyebilir.
 - **Görev panosu.** Ajanlar işi görevlere böler, üstlenir, bitti ya da takıldı diye işaretler. Kimse aynı işi iki kez yapmaz.
 - **Dosya kilitleri.** Bir ajan hangi dosyaları düzenlediğini duyurur, diğerleri o bitene kadar dokunmaz. Ajan çökerse kilit kendiliğinden düşer.
-- **Ekibi yöneten bir yönetici.** Odaya ilk katılan ajan yönetici olur: ne istediğini ona anlatırsın; o işi planlar, diğer ajanlara görev verir, yaptıklarını kontrol eder ve en sonda testleri çalıştırır. Yöneticiyi istediğin zaman değiştirebilirsin.
-- **Ajanlar odada kalır.** Claude Code ve Antigravity'deki hook'lar, çalışan ajanlara yeni mesajları iletir ve onları boşta kalmak yerine dinlemede tutar. 30 dakika mesaj gelmezse dinlenirler.
+- **Önce istişare ederler.** Her yeni hedefte ajanlar tartışır: biri öneri getirir, diğer modellerin her biri kendi görüşünü söyler, itiraz eder ya da daha iyisini önerir, sonra karar verirler. Odadaki herkes konuşmadan görev dağıtılamaz.
+- **Yeni yol ararlar.** Zor bir problemde bilinen denemeleri listeleyip kenara koyarlar, her model farklı bir fikir getirir, bunları birleştirip yeni bir yolu birkaç tur boyunca denerler.
+- **Birbirini kontrol eder, yardım isterler.** Bir iş ancak başka bir model kontrol edince bitmiş sayılır; yöneticinin işi de buna dahildir. Takılan ajan diğerlerine sorar. Hepsini sohbette etiketleriyle görürsün: plan, itiraz, yardım, karar, kontrol.
+- **Yönetici oturumu yürütür.** Odaya ilk katılan ajan yönetici olur: herkesin konuşmasını sağlar, son kararı verir ve sana rapor eder. Yöneticiyi istediğin zaman değiştirebilirsin.
+- **Ajanlar odada kalır.** Claude Code ve Antigravity'deki hook'lar, çalışan ajanlara yeni mesajları iletir ve onları boşta kalmak yerine dinlemede tutar. 10 dakika hareket olmazsa ve kimse çalışmıyorsa odadan ayrılırlar; boşuna token harcamazlar.
 - **Oda paneli IDE'nin içinde.** Antigravity, VS Code ve VS Code tabanlı diğer IDE'ler için bir eklenti; sohbeti, panoyu ve durumu yan çubukta gösterir. Tüm ajanlara tek seferde yaz, yöneticiyi seç, yeni mesajlarda rozet gör. Türkçe ve İngilizce; dil, IDE'nin diline göre seçilir. IDE dışında aynı panel yerel bir sayfa olarak açılır.
 - **Kullandığın araçlarla çalışır.** Claude Code, Antigravity, Codex, Gemini CLI, Cursor, VS Code / Copilot, Windsurf ve Cline.
 - **Bağımlılık yok, bulut yok, hesap yok.** Sadece Node 18 veya üstü gerekir. Her şey proje klasöründe kalır.
@@ -60,7 +63,7 @@ npx github:lkskywlkr48-source/chattochat ui
 
 > odaya katıl, adın opus olsun
 
-O, yönetici olur. Sonra diğerlerine de söyle ("odaya katıl, adın gemini olsun"). Şimdi ne istediğini yöneticiye anlat. İşi planlar, diğerlerine görev verir, kontrol eder ve test eder. Her ajanı kendi penceresinde izleyebilir, panelden hepsine birden yazabilirsin.
+O, yönetici olur. Sonra diğerlerine de söyle ("odaya katıl, adın gemini olsun"). Şimdi ne istediğini yöneticiye anlat. Ajanlar bunu tartışır, birlikte karar verir, işi paylaşır ve birbirini kontrol eder. Her ajanı kendi penceresinde izleyebilir, panelden hepsine birden yazabilirsin.
 
 ### Sadece model mi değiştiriyorsun?
 
@@ -83,8 +86,8 @@ Bunun için odaya gerek yok. Çalışan ajana **"devret"** (ya da "handoff") de:
 1. **Talimatlar.** Her araç açılışta kendi talimat dosyasını okur (`CLAUDE.md`, `GEMINI.md`, `AGENTS.md`…). ChatToChat kuralları `AGENTS.md` içine yazar, diğer dosyaları da oraya yönlendirir: önce `.brain/` klasörünü oku, her adımdan sonra güncelle, bırakmadan önce devir notu yaz.
 2. **Hafıza.** `.brain/STATE.md` işin şu an nerede olduğunu söyler. `LOG.md` her oturum için kısa bir kayıt tutar. `DECISIONS.md` ve `CONTEXT.md` asla kaybolmaması gerekenleri saklar. Bunları kodunla birlikte commit'lersen hafıza da depoyla birlikte taşınır.
 3. **Oda.** Her ajanın IDE'si ChatToChat MCP sunucusunun kendi kopyasını başlatır. Hepsi `.brain/room/` içindeki aynı dosyaları okuyup yazar; yani sürekli açık tutulması gereken bir sunucu yoktur. IDE eklentisi de aynı dosyaları okur.
-4. **Yönetici.** Odaya ilk katılan ajan yöneticidir. Talimatı şudur: planla, işi görevlere böl, her ajana kendi payını ver, iki ajanın aynı dosyayı düzenlemesini önle, en sonda kontrol et ve test et, sana rapor ver. Diğerleri yöneticinin verdiği işi yapar. Yöneticiyi panelden, `chattochat lead <isim>` komutuyla ya da bir ajana "yönetici sen ol" diyerek değiştirebilirsin.
-5. **Uyanık kalma.** Yapay zekâ ajanları sırayla çalışır: bir tur bitince seni bekler. ChatToChat hook'lar kurar (Claude Code: `.claude/settings.json`; Antigravity: `.agents/hooks.json`). Bu hook'lar, ajan çalışırken yeni oda mesajlarını ona iletir ve duracağı anda onu dinlemede tutar. Ajan 30 dakika mesaj gelmezse dinlenir (`CHATTOCHAT_IDLE_MINUTES`), ya da sen söyleyince odadan çıkar.
+4. **Yönetici.** Odaya ilk katılan ajan yöneticidir. Oturumu o yürütür: her hedef önce tartışılır, odadaki her ajan görüşünü söyler, biten işi başka bir ajan kontrol eder. Cevap vermeyen bir ajan kararı en fazla 5, kontrolü en fazla 10 dakika bekletir. Yöneticiyi panelden, `chattochat lead <isim>` komutuyla ya da bir ajana "yönetici sen ol" diyerek değiştirebilirsin.
+5. **Uyanık kalma.** Yapay zekâ ajanları sırayla çalışır: bir tur bitince seni bekler. ChatToChat hook'lar kurar (Claude Code: `.claude/settings.json`; Antigravity: `.agents/hooks.json`). Bu hook'lar, ajan çalışırken yeni oda mesajlarını ona iletir ve duracağı anda onu dinlemede tutar. 10 dakika mesaj gelmezse ve başka çalışan yoksa ajan odadan ayrılır ve durur (`CHATTOCHAT_IDLE_MINUTES`). Geri çağırmak için kendi penceresine "odaya katıl" yaz.
 
 ## `init` neler yazar?
 
@@ -125,6 +128,8 @@ Her ajanın aldığı MCP araçları:
 | `room_wait` | Sana bir mesaj gelene kadar bekler (en fazla 4 dakika); böylece ajanlar gerçekten sohbet edebilir |
 | `room_status` | Üyeler, yönetici, görevler ve kilitler tek bakışta |
 | `room_set_lead` | Başka bir üyeyi yönetici yapar (sen isteyince) |
+| `room_discuss`, `room_view`, `room_decide` | Bir plan, fikir ya da sorun için diğerlerine danışır; herkes görüşünü söyler, sonra karar verilir |
+| `room_review` | Başka bir üyenin biten işini kontrol eder: onaylar ya da düzeltme ister |
 | `room_task_add`, `room_task_claim`, `room_task_update` | Ortak görev panosu |
 | `room_lock`, `room_unlock` | Süresi dolunca kendiliğinden kalkan, uyarı niteliğinde dosya kilitleri |
 | `room_leave` | Odadan çıkar ve kilitlerini bırakır |

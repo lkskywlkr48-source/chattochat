@@ -7,7 +7,7 @@ import * as store from './store.js';
 /** Fingerprint of everything the panel shows; changes when it should refresh. */
 export function fingerprint(root) {
   const parts = [];
-  for (const name of ['messages.jsonl', 'members.json', 'tasks.json', 'locks.json', 'room.json']) {
+  for (const name of ['messages.jsonl', 'members.json', 'tasks.json', 'locks.json', 'room.json', 'discussions.json']) {
     try { const s = fs.statSync(path.join(store.roomDir(root), name)); parts.push(`${s.size}:${s.mtimeMs}`); } catch { parts.push('-'); }
   }
   try { parts.push(String(fs.statSync(path.join(store.brainDir(root), 'STATE.md')).mtimeMs)); } catch { parts.push('-'); }
