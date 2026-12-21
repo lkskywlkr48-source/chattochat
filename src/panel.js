@@ -7,7 +7,7 @@ import * as store from './store.js';
 /** Fingerprint of everything the panel shows; changes when it should refresh. */
 export function fingerprint(root) {
   const parts = [];
-  for (const name of ['messages.jsonl', 'members.json', 'tasks.json', 'locks.json', 'room.json', 'discussions.json']) {
+  for (const name of ['messages.jsonl', 'members.json', 'tasks.json', 'locks.json', 'room.json', 'discussions.json', 'run.json']) {
     try { const s = fs.statSync(path.join(store.roomDir(root), name)); parts.push(`${s.size}:${s.mtimeMs}`); } catch { parts.push('-'); }
   }
   try { parts.push(String(fs.statSync(path.join(store.brainDir(root), 'STATE.md')).mtimeMs)); } catch { parts.push('-'); }
@@ -22,6 +22,7 @@ export function snapshot(root, after = 0) {
     root, project: path.basename(root), ready: fs.existsSync(store.brainDir(root)), messages,
     members: store.listMembers(root), lead: store.getLead(root),
     tasks: store.listTasks(root), locks: store.listLocks(root),
+    run: { ...store.getRun(root), max: store.MAX_ROUNDS },
     state: store.readBrainFile(root, 'STATE.md', 20000),
   };
 }
@@ -35,6 +36,8 @@ export function act(root, action, body = {}) {
       return store.addTask(root, 'user', body);
     case 'task/update':
       return store.updateTask(root, 'user', body.id, body);
+    case 'resume':
+      return store.resumeRun(root, 'user', body);
     case 'lead': {
       const who = store.setLead(root, body.name, 'user');
       store.post(root, { from: 'user', to: ['all'], text: `${who} now leads the room.` });

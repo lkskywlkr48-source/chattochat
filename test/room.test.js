@@ -340,7 +340,7 @@ test('agents consult before work, check each other, and the user sees all of it'
     await opus.tool('room_join', { project_dir: dir, name: 'opus', model: 'a' });
     await gemini.tool('room_join', { project_dir: dir, name: 'gemini', model: 'b' });
     assert.match((await opus.tool('room_task_add', { title: 'Do it', assignee: 'gemini' })).text, /has not discussed/);
-    assert.match((await opus.tool('room_discuss', { kind: 'plan', topic: 'Build it', view: long })).text, /Waiting for the view of: gemini/);
+    assert.match((await opus.tool('room_discuss', { kind: 'plan', topic: 'Build it', view: long, done_when: long })).text, /Waiting for the view of: gemini/);
     assert.match((await opus.tool('room_decide', { id: 1, decision: long })).text, /still waiting for the view of gemini/);
     assert.match((await opus.tool('room_task_add', { title: 'Do it', discussion: 1 })).text, /still open/);
 
@@ -391,8 +391,8 @@ test('an "invent" round needs the known ways listed and a new idea from everyone
   const dir = tmpProject();
   const text = 'A complete sentence with enough words to count.';
   store.join(dir, 'opus'); store.join(dir, 'gemini');
-  assert.throws(() => store.openDiscussion(dir, 'opus', { kind: 'invent', topic: 'x', view: text }), /already tried/);
-  store.openDiscussion(dir, 'opus', { kind: 'invent', topic: 'x', view: text, known: text });
+  assert.throws(() => store.openDiscussion(dir, 'opus', { kind: 'invent', topic: 'x', view: text, done_when: text }), /already tried/);
+  store.openDiscussion(dir, 'opus', { kind: 'invent', topic: 'x', view: text, known: text, done_when: text });
   assert.throws(() => store.addView(dir, 'gemini', { id: 1, stance: 'agree', view: text }), /your own different idea/);
   store.addView(dir, 'gemini', { id: 1, stance: 'alternative', view: text });
   store.addView(dir, 'gemini', { id: 1, stance: 'agree', view: text });
@@ -410,4 +410,56 @@ test('a waiting agent stays while another is in the middle of a long task', () =
   assert.equal(store.shouldLeave(dir, 'opus'), false);
   age(dir, 20);
   assert.equal(store.shouldLeave(dir, 'opus'), true);
+});
+
+test('after three rounds the room stops until the user decides', async () => {
+  const dir = tmpProject(); const opus = mcpClient(dir);
+  const text = 'A complete sentence with enough words to count.';
+  const plan = { kind: 'plan', topic: 'x', view: text, done_when: text };
+  try {
+    await opus.tool('room_join', { project_dir: dir, name: 'opus', model: 'o' });
+    assert.match((await opus.tool('room_discuss', { ...plan, done_when: '' })).text, /done_when/);
+    await opus.tool('room_discuss', plan);
+    assert.match((await opus.tool('room_discuss', plan)).text, /learned/);
+    const next = { ...plan, learned: text, progress: true };
+    await opus.tool('room_discuss', next); await opus.tool('room_discuss', next);
+    assert.match((await opus.tool('room_discuss', next)).text, /had its 3 rounds.*room_checkpoint/);
+
+    assert.match((await opus.tool('room_checkpoint', { summary: 'line of words here\n'.repeat(20) })).text, /too long/);
+    assert.match((await opus.tool('room_checkpoint', { summary: text })).text, /paused/);
+    assert.ok(store.readMessages(dir).at(-1).to.includes('user'));
+    for (const k of ['help', 'plan']) assert.match((await opus.tool('room_discuss', { ...next, kind: k })).text, /paused until the user decides/);
+    assert.match((await opus.tool('room_task_add', { title: 't' })).text, /paused until/);
+
+    assert.throws(() => panel.act(dir, 'resume', { choice: 'redirect', text: ' ' }), /what should change/);
+    panel.act(dir, 'resume', { choice: 'continue' });
+    assert.throws(() => panel.act(dir, 'resume', { choice: 'continue' }), /not paused/);
+    assert.match((await opus.tool('room_discuss', plan)).text, /is open/);
+
+    await opus.tool('room_checkpoint', { summary: text });
+    await opus.tool('room_resume', { choice: 'finish', user_said: 'bitir' });
+    assert.match((await opus.tool('room_status')).text, /wants to finish.*room_leave/);
+    assert.match((await opus.tool('room_discuss', plan)).text, /wants to finish/);
+    await opus.tool('room_leave');
+    await opus.tool('room_join', { project_dir: dir, name: 'opus', model: 'o' });
+    assert.match((await opus.tool('room_discuss', plan)).text, /is open/);
+  } finally { opus.close(); }
+});
+
+test('a run also ends after 45 minutes or two rounds that taught nothing', () => {
+  const dir = tmpProject();
+  const text = 'A complete sentence with enough words to count.';
+  const plan = { kind: 'plan', topic: 'x', view: text, done_when: text, learned: text, progress: false };
+  const file = path.join(dir, '.brain', 'room', 'run.json');
+  store.join(dir, 'opus');
+  store.openDiscussion(dir, 'opus', plan); store.openDiscussion(dir, 'opus', plan);
+  assert.throws(() => store.openDiscussion(dir, 'opus', plan), /nothing new/);
+  assert.match(store.pendingFor(dir, 'opus').join(), /room_checkpoint/);
+  fs.writeFileSync(file, JSON.stringify({ n: 0, state: 'running', rounds: 1, stuck: 0, started: new Date(Date.now() - 46 * 60_000).toISOString() }));
+  assert.match(store.pendingFor(dir, 'opus').join(), /45 minutes.*room_checkpoint/);
+
+  // A paused room stays paused when the agents come back later.
+  store.pauseRun(dir, 'opus', text);
+  store.leave(dir, 'opus'); store.join(dir, 'opus');
+  assert.equal(store.getRun(dir).state, 'paused');
 });

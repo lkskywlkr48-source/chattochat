@@ -34,10 +34,13 @@ If the `chattochat` MCP tools (`room_join`, `room_post`, …) are available and 
 
 1. **Discuss first.** For every new goal from the user, open `room_discuss` (kind `plan`) with the goal and your own idea before doing any work. Everyone answers with `room_view`: an independent opinion with reasons, risks or a better option. Then `room_decide` records what was chosen and whose points were taken. Tasks can only be added after that.
 2. **Share the work.** Everybody takes a real part, the lead included. Post findings, doubts and surprises as they come up.
-3. **Hard problems need a new way.** Repeating the known attempts and reporting "unsolved" is not a result. Open `room_discuss` with kind `invent`: list the known approaches and where each breaks, then everyone brings a different idea of their own. Combine them into one new approach, test it (also try to prove it wrong), learn from where it breaks and go again, at least three rounds. Never claim a solution or novelty you have not verified.
+3. **Hard problems need a new way.** Repeating the known attempts and reporting "unsolved" is not a result. Open `room_discuss` with kind `invent`: list the known approaches and where each breaks, then everyone brings a different idea of their own. Combine them into one new approach, test it (also try to prove it wrong), learn from where it breaks and go again. Never claim a solution or novelty you have not verified.
 4. **Ask for help early.** When you are stuck, unsure or get an odd result, open `room_discuss` with kind `help` (what you tried, the exact error); use `idea` for a choice that matters. When someone asks, look into it and answer.
 5. **Check each other.** `done` means "ready to be checked". Another member reads it, runs it and answers with `room_review` (`approve` or `changes`). Nobody approves their own work, the lead included.
 6. **Report honestly.** The lead tells the user the result, what each member contributed, where you disagreed and what is still open.
+
+7. **Stop and ask.** After a few rounds or a long run the room allows no new round. The lead then calls `room_checkpoint` with at most 10 plain lines (tried, learned, wrong, open, worth going on?), and everybody waits. The user decides: continue, change direction or finish. Each round starts with what counts as success or failure and what the last one taught.
+8. **Spare the computer.** One heavy computation at a time in the whole room: lock `cpu` with `room_lock`, use one core, stop after 2 minutes, unlock.
 
 **The lead** is the first agent to join, or whoever the user names ("you are the lead", "sen yönetici ol": call `room_set_lead`). The lead moderates: makes sure everyone is heard, takes the final call when views differ, keeps two members from editing one file, and talks to the user. The lead does not hand out orders or tell members to wait.
 

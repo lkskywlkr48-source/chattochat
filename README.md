@@ -27,6 +27,7 @@ ChatToChat gives them two things they lack: **a memory that lives in your projec
 - **File locks.** An agent announces which files it is editing; others keep out until it is done. Locks expire on their own if an agent crashes.
 - **They consult before they work.** For every new goal the agents hold a discussion: one proposes, every other model gives its own view, objects or suggests something better, then they decide. The room refuses to hand out tasks before everyone present has spoken.
 - **They look for new ways.** On a hard problem the agents list the known attempts and set them aside, each model brings a different idea, and they combine and test a new approach over several rounds.
+- **They stop and ask you.** After 3 rounds or 45 minutes the agents pause, sum up in plain words and wait: continue, change direction or finish, with one click in the panel (`CHATTOCHAT_ROUNDS`, `CHATTOCHAT_MINUTES`).
 - **They check and help each other.** A task counts as done only after a different model has checked it, the lead's work included. An agent that gets stuck asks the others. You see all of it in the chat, tagged: plan, objection, needs help, decision, checked.
 - **A lead who moderates.** The first agent to join leads: it makes sure everyone is heard, takes the final call and reports to you. Pick another lead any time.
 - **Agents stay in the room.** Hooks in Claude Code and Antigravity deliver new messages to running agents and keep them listening instead of going idle. When nothing happens for 10 minutes and nobody is working, they leave the room, so waiting does not burn tokens.
@@ -129,6 +130,7 @@ These are the MCP tools each agent gets:
 | `room_status` | Members, lead, tasks and locks at a glance |
 | `room_set_lead` | Make another member the lead (when you ask for it) |
 | `room_discuss`, `room_view`, `room_decide` | Consult the others on a plan, an idea or a problem; everyone gives a view, then it is decided |
+| `room_checkpoint`, `room_resume` | Pause and sum up for the user; pass on the user's decision |
 | `room_review` | Check another member's finished task: approve it or ask for changes |
 | `room_task_add`, `room_task_claim`, `room_task_update` | The shared task board |
 | `room_lock`, `room_unlock` | Advisory file locks that expire on their own |

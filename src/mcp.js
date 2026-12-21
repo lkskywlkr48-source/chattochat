@@ -58,7 +58,25 @@ const TOOLS = [
       topic: str('The goal, question or problem. For a goal from the user, repeat what the user asked. For help: what you tried and the exact error or result.'),
       view: str('Your own idea and its weak points, so the others have something to challenge.'),
       known: str('Only for "invent", required there: the known approaches and where exactly each one breaks. These are off the table as the main idea.'),
+      done_when: str('Required for "plan" and "invent": which result means success, and which result means you drop this way.'),
+      learned: str('Required for every "plan" or "invent" after the first of a run: what the last round taught you.'),
+      progress: { type: 'boolean', description: 'With `learned`: true only if the last round really taught you something new. Be honest; circling wastes the user\'s money.' },
     }, required: ['kind', 'topic', 'view'] },
+  },
+  {
+    name: 'room_checkpoint',
+    description: 'Lead only: pause the room and let the user decide whether to go on. Required after a few rounds or a long run; also use it earlier when the work goes in circles or needs a choice only the user can make.',
+    inputSchema: { type: 'object', properties: {
+      summary: str('At most 10 short lines for a non-technical reader, in the user\'s language: what was tried, what you learned, what turned out wrong, what is still open, and whether going on is worth it and why.'),
+    }, required: ['summary'] },
+  },
+  {
+    name: 'room_resume',
+    description: 'Pass on the answer the user gave you directly (in your own window or a chat message) while the room is paused or finishing. Never decide this yourself.',
+    inputSchema: { type: 'object', properties: {
+      choice: { type: 'string', enum: ['continue', 'redirect', 'finish'] },
+      user_said: str('The exact words of the user.'),
+    }, required: ['choice', 'user_said'] },
   },
   {
     name: 'room_view',
@@ -170,7 +188,9 @@ const TEAM = 'This room is a team of equals that thinks together. The user watch
   + '- New goal or question from the user: before doing any work, open room_discuss (kind "plan") with the goal and your own idea. Everyone answers with room_view; then room_decide.\n'
   + '- Give your honest, independent view: look at the files or the problem yourself, name a weakness or a better option. Agree only with a reason.\n'
   + '- Everybody does real work, and everybody checks the work of others. A task is finished only after another member approved it with room_review.\n'
-  + '- Hard or unsolved problem: do not just repeat what everyone has already tried and report that it is unsolved. Open room_discuss with kind "invent" (it replaces the plan discussion): list the known ways and where they break, then everyone brings a different idea of their own, for example from another field, a changed representation, or the weakest assumption. Combine the best parts into one new approach and really test it, including a test that could prove it wrong. If it fails, say exactly where it broke and use that for the next round. Go at least three rounds before you call it unsolved, and never claim a solution or novelty you have not verified.\n'
+  + '- Hard or unsolved problem: do not just repeat what everyone has already tried and report that it is unsolved. Open room_discuss with kind "invent" (it replaces the plan discussion): list the known ways and where they break, then everyone brings a different idea of their own, for example from another field, a changed representation, or the weakest assumption. Combine the best parts into one new approach and really test it, including a test that could prove it wrong. If it fails, say exactly where it broke and use that for the next round. Use the rounds you have before you call it unsolved, and never claim a solution or novelty you have not verified.\n'
+  + `- Work is limited to ${store.MAX_ROUNDS} rounds or ${Math.round(store.MAX_RUN_MS / 60_000)} minutes at a time. Then the lead calls room_checkpoint and everybody waits for the user's decision.\n`
+  + '- Be gentle with the user\'s computer: one heavy computation at a time in the whole room. Take room_lock on "cpu" first (3 minutes), wait if somebody holds it, use one core, stop after 2 minutes (e.g. a timeout), then unlock.\n'
   + '- Stuck, unsure, a surprising result, or a choice that matters: ask the others at once with room_discuss (kind "help" or "idea"). Do not struggle alone and do not guess.\n'
   + '- Talk while you work: share findings and doubts with room_post, in the language the user writes in.\n';
 
@@ -220,10 +240,12 @@ const handlers = {
     const state = store.readBrainFile(root, 'STATE.md', 5000);
     const lastLog = store.readBrainFile(root, 'LOG.md', 100000).split(/\n(?=## )/).slice(-2).join('\n').trim();
     const lead = store.getLead(root);
+    const paused = store.getRun(root).state === 'paused' ? '\n## Paused\nThe room waits for the user\'s decision on the last checkpoint. Start no work: ask the user whether to continue, change direction or finish, then pass the answer on with room_resume.' : '';
     const intro = rejoined ? '' : `\n\nPost one short message (room_post) saying who you are${lead === name ? ' and that you lead the room' : ''}.`;
     return [
       `Joined the room as "${name}" in ${root}.`,
       `\n## Your role\n${roleText(name, lead)}`,
+      paused,
       `\n## Members\n${fmtMembers(others, lead)}`,
       `\n## Project state (.brain/STATE.md)\n${state || '(empty)'}`,
       lastLog.startsWith('## ') ? `\n## Last log entries (.brain/LOG.md)\n${lastLog.slice(-3000)}` : '',
@@ -304,9 +326,21 @@ const handlers = {
   room_discuss(a) {
     const s = requireJoined();
     const d = store.openDiscussion(s.root, s.name, a);
-    store.post(s.root, { from: s.name, broadcast: true, thread: `${d.kind} #${d.id}`, text: [d.topic, d.known, d.view].filter(Boolean).join('\n\n') });
+    store.post(s.root, { from: s.name, broadcast: true, thread: `${d.kind} #${d.id}`, text: [d.topic, d.learned, d.known, d.view, d.doneWhen].filter(Boolean).join('\n\n') });
     const who = store.peers(s.root, s.name);
     return `Discussion #${d.id} is open. ${who.length ? `Waiting for the view of: ${who.join(', ')}. Call room_wait now; do not start the work yet.` : 'Nobody else is here right now; you may close it with room_decide.'}`;
+  },
+  room_checkpoint(a) {
+    const s = requireJoined();
+    const run = store.pauseRun(s.root, s.name, a.summary);
+    store.post(s.root, { from: s.name, to: ['all', 'user'], thread: `checkpoint #${run.n}`, text: run.text });
+    return 'The room is paused. Stop your computations, start nothing new and call room_wait for the user\'s decision.';
+  },
+  room_resume(a) {
+    const s = requireJoined();
+    if (!String(a.user_said ?? '').trim()) throw new Error('quote what the user said');
+    store.resumeRun(s.root, s.name, { choice: a.choice, text: `User: "${String(a.user_said).trim()}"` });
+    return a.choice === 'finish' ? 'Passed on.' : 'Passed on. The room works again; a new run starts.';
   },
   room_view(a) {
     const s = requireJoined();

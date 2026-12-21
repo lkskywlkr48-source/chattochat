@@ -64,6 +64,10 @@
     font: 12px var(--mono); border: 1px solid transparent; cursor: pointer; min-height: 28px; }
   .chip:hover { border-color: var(--border); }
   .chip .away { color: var(--fg-2); }
+  .run { align-self: center; font-size: 12px; color: var(--fg-2); }
+  .decide { border-top: 2px solid var(--warn); padding: var(--s3) var(--s4); display: grid; gap: var(--s2); }
+  .decide[hidden] { display: none; }
+  .decide p { margin: 0; } .decide .row { flex-wrap: wrap; }
   .tag { font: 600 11px/1.6 var(--mono); padding: 0 7px; border-radius: 999px; border: 1px solid currentColor; color: var(--fg-2); white-space: nowrap; }
   .tag.ask { color: var(--warn); } .tag.no { color: var(--danger); } .tag.yes { color: var(--ok, var(--accent)); }
   .lead { font: 600 10px/1.6 var(--mono); letter-spacing: .04em; text-transform: uppercase; padding: 0 6px; border-radius: 999px;
@@ -150,6 +154,15 @@
     <div class="members" id="members" aria-label="Members"></div>
     <div id="log" role="log" aria-live="polite" aria-relevant="additions" tabindex="0"></div>
     <button class="btn ghost" id="jump" type="button"><svg class="i" aria-hidden="true"><use href="#i-down"/></svg><span data-t="newMsgs"></span></button>
+    <div class="decide" id="decide" role="region" aria-labelledby="decideText" hidden>
+      <p id="decideText" data-t="decide"></p>
+      <div class="row">
+        <button class="btn" type="button" data-choice="continue" data-t="goOn"></button>
+        <button class="btn ghost" type="button" data-choice="redirect" data-t="redirect"></button>
+        <button class="btn ghost" type="button" data-choice="finish" data-t="finish"></button>
+      </div>
+      <div class="error" id="decideErr" role="alert"></div>
+    </div>
     <form class="composer" id="composer">
       <div class="row">
         <label class="small" for="to" data-t="to"></label>
@@ -198,7 +211,10 @@
       noMsgs: 'No messages yet. Ask an agent to join: “join the room”.', noTasks: 'No tasks yet.', noMembers: 'No agents have joined yet.',
       noLocks: 'No files are locked.', you: 'You', active: 'active', away: 'away', gone: 'left', until: 'until', reopen: 'Reopen', done: 'Mark done',
       emptyState: '.brain/STATE.md is empty.', owner: 'owner', by: 'by', lead: 'Lead', makeLead: 'Make lead',
-      working: 'working', listening: 'listening', idle: 'resting', notSetUp: 'ChatToChat is not set up in this folder yet.', setUp: 'Set up here', left: 'Left the room.', leftQuiet: 'Left the room because nothing new happened. To call back, write “join the room” in its own window.',
+      working: 'working', listening: 'listening', idle: 'resting', notSetUp: 'ChatToChat is not set up in this folder yet.', setUp: 'Set up here',
+      decide: 'The agents have paused. How should they go on?', goOn: 'Continue', redirect: 'Change direction', finish: 'Finish', redirectHint: 'First write below what should change, then press “Change direction”.',
+      round: 'Round', minutes: 'min', pausedShort: 'Waiting for you', saidContinue: 'Continue.', saidFinish: 'Finish and write the final report.',
+      tag_checkpoint: 'Break: your decision', tag_continue: 'Continue', tag_redirect: 'New direction', tag_finish: 'Finish', left: 'Left the room.', leftQuiet: 'Left the room because nothing new happened. To call back, write “join the room” in its own window.',
       tag_plan: 'Plan: what do you think?', tag_idea: 'Asks for ideas', tag_invent: 'Looking for a new way', tag_help: 'Needs help', tag_agree: 'Agrees', tag_disagree: 'Objects', tag_alternative: 'Other idea',
       tag_decision: 'Decision', tag_check: 'Please check', tag_approved: 'Checked, approved', tag_changes: 'Wants changes', tag_done: 'Done', tag_unreviewed: 'Done, not checked',
       st_open: 'open', st_claimed: 'in progress', st_review: 'being checked', st_done: 'done', st_blocked: 'needs help' },
@@ -208,7 +224,10 @@
       noMsgs: 'Henüz mesaj yok. Bir modele “odaya katıl” de.', noTasks: 'Henüz görev yok.', noMembers: 'Henüz kimse katılmadı.',
       noLocks: 'Kilitli dosya yok.', you: 'Sen', active: 'aktif', away: 'uzakta', gone: 'ayrıldı', until: 'şu saate kadar', reopen: 'Yeniden aç', done: 'Bitti işaretle',
       emptyState: '.brain/STATE.md boş.', owner: 'sahibi', by: 'ekleyen', lead: 'Yönetici', makeLead: 'Yönetici yap',
-      working: 'çalışıyor', listening: 'dinliyor', idle: 'dinleniyor', notSetUp: 'ChatToChat bu klasörde henüz kurulu değil.', setUp: 'Burada kur', left: 'Odadan ayrıldı.', leftQuiet: 'Yeni bir şey olmadığı için odadan ayrıldı. Geri çağırmak için kendi penceresine “odaya katıl” yaz.',
+      working: 'çalışıyor', listening: 'dinliyor', idle: 'dinleniyor', notSetUp: 'ChatToChat bu klasörde henüz kurulu değil.', setUp: 'Burada kur',
+      decide: 'Ajanlar mola verdi. Nasıl devam etsinler?', goOn: 'Devam et', redirect: 'Yön değiştir', finish: 'Bitir', redirectHint: 'Önce aşağıya ne değişsin istediğini yaz, sonra “Yön değiştir”e bas.',
+      round: 'Tur', minutes: 'dk', pausedShort: 'Seni bekliyor', saidContinue: 'Devam edin.', saidFinish: 'Bitirin ve son raporu yazın.',
+      tag_checkpoint: 'Mola: karar senin', tag_continue: 'Devam', tag_redirect: 'Yeni yön', tag_finish: 'Bitir', left: 'Odadan ayrıldı.', leftQuiet: 'Yeni bir şey olmadığı için odadan ayrıldı. Geri çağırmak için kendi penceresine “odaya katıl” yaz.',
       tag_plan: 'Plan: ne dersiniz?', tag_idea: 'Fikir istiyor', tag_invent: 'Yeni yol arıyor', tag_help: 'Yardım istiyor', tag_agree: 'Katılıyor', tag_disagree: 'İtiraz ediyor', tag_alternative: 'Başka öneri',
       tag_decision: 'Karar', tag_check: 'Kontrol istiyor', tag_approved: 'Kontrol etti, onayladı', tag_changes: 'Düzeltme istiyor', tag_done: 'Bitti', tag_unreviewed: 'Bitti, kontrol edilmedi',
       st_open: 'açık', st_claimed: 'yapılıyor', st_review: 'kontrol ediliyor', st_done: 'bitti', st_blocked: 'yardım bekliyor' },
@@ -237,7 +256,7 @@
     ).join('');
   }
 
-  let lastN = 0, members = [], tasks = [], lead = null;
+  let lastN = 0, members = [], tasks = [], lead = null, run = null;
   const status = (m) => m.status === 'left' ? t('gone') : m.active ? t(m.activity || 'active') : t('away');
 
   // ---------- tabs ----------
@@ -257,7 +276,7 @@
   const log = $('log');
   const nearBottom = () => log.scrollHeight - log.scrollTop - log.clientHeight < 80;
 
-  const TAG = { plan: 'ask', invent: 'ask', idea: 'ask', help: 'ask', check: 'ask', disagree: 'no', changes: 'no', agree: 'yes', approved: 'yes', decision: 'yes', done: 'yes', alternative: '', unreviewed: '' };
+  const TAG = { checkpoint: 'ask', continue: 'yes', redirect: 'yes', finish: 'yes', plan: 'ask', invent: 'ask', idea: 'ask', help: 'ask', check: 'ask', disagree: 'no', changes: 'no', agree: 'yes', approved: 'yes', decision: 'yes', done: 'yes', alternative: '', unreviewed: '' };
   function tagHtml(thread) {
     const [, kind, id] = /^([a-z]+) #(\d+)$/.exec(thread || '') || [];
     return kind && kind in TAG ? `<span class="tag ${TAG[kind]}">${esc(t('tag_' + kind))} · #${id}</span>` : '';
@@ -278,7 +297,7 @@
       el.className = 'msg' + (isUser ? ' user' : '') + (system ? ' system' : '');
       el.innerHTML = `<div class="avatar" aria-hidden="true" style="background:${isUser ? 'var(--fg-2)' : color(m.from)}">${esc(name[0].toUpperCase())}</div>
         <div class="meta"><b>${esc(name)}</b>${member?.model ? `<span>${esc(member.model)}</span>` : ''}${tag}${to}<time datetime="${esc(m.ts)}">${time(m.ts)}</time></div>
-        <div class="body">${system ? esc(t(/nothing new/.test(m.text) ? 'leftQuiet' : 'left')) : format(m.text)}</div>`;
+        <div class="body">${system ? esc(t(/nothing new/.test(m.text) ? 'leftQuiet' : 'left')) : isUser && /^continue #/.test(m.thread) ? esc(t('saidContinue')) : isUser && /^finish #/.test(m.thread) ? esc(t('saidFinish')) : format(m.text)}</div>`;
       log.appendChild(el);
     }
     if (stick) log.scrollTo({ top: log.scrollHeight, behavior: initial ? 'instant' : 'smooth' });
@@ -320,6 +339,29 @@
       sel.value = [...sel.options].some((o) => o.value === keep) ? keep : '';
     }
   }
+
+  function renderRun() {
+    const paused = run?.state === 'paused';
+    $('decide').hidden = !paused;
+    if (!paused) $('decideErr').textContent = '';
+    if (!paused && !(run?.state === 'running' && run.rounds)) return;
+    const el = document.createElement('span');
+    el.className = 'run';
+    el.textContent = paused ? t('pausedShort') : `${t('round')} ${run.rounds}/${run.max} · ${Math.max(0, Math.round((Date.now() - Date.parse(run.started)) / 60000))} ${t('minutes')}`;
+    $('members').appendChild(el);
+  }
+  document.querySelectorAll('[data-choice]').forEach((b) => b.addEventListener('click', async () => {
+    const choice = b.dataset.choice, box = $('text');
+    $('decideErr').textContent = '';
+    if (choice === 'redirect' && !box.value.trim()) { $('decideErr').textContent = t('redirectHint'); box.focus(); return; }
+    const all = [...document.querySelectorAll('[data-choice]')];
+    all.forEach((x) => { x.disabled = true; });
+    try {
+      await api('/api/resume', { choice, text: choice === 'redirect' ? box.value : '' });
+      if (choice === 'redirect') { box.value = ''; grow(); }
+    } catch (e) { $('decideErr').textContent = e.message; }
+    finally { all.forEach((x) => { x.disabled = false; }); }
+  }));
 
   function renderTasks() {
     const live = tasks.filter((x) => x.status !== 'done');
@@ -384,7 +426,8 @@
       $('proj').textContent = s.project; $('proj').title = s.root;
       document.title = `${s.project} · ChatToChat`;
       members = s.members; tasks = s.tasks; lead = s.lead || null;
-      renderMembers(); renderTasks(); renderLocks(s.locks);
+      run = s.run || null;
+      renderMembers(); renderRun(); renderTasks(); renderLocks(s.locks);
       $('state').textContent = s.state || t('emptyState');
       renderMessages(s.messages, initial);
       if (s.messages.length) lastN = s.messages[s.messages.length - 1].n;

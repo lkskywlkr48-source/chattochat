@@ -27,6 +27,7 @@ ChatToChat onlara eksik olan iki şeyi verir: **projenin içinde duran bir hafı
 - **Dosya kilitleri.** Bir ajan hangi dosyaları düzenlediğini duyurur, diğerleri o bitene kadar dokunmaz. Ajan çökerse kilit kendiliğinden düşer.
 - **Önce istişare ederler.** Her yeni hedefte ajanlar tartışır: biri öneri getirir, diğer modellerin her biri kendi görüşünü söyler, itiraz eder ya da daha iyisini önerir, sonra karar verirler. Odadaki herkes konuşmadan görev dağıtılamaz.
 - **Yeni yol ararlar.** Zor bir problemde bilinen denemeleri listeleyip kenara koyarlar, her model farklı bir fikir getirir, bunları birleştirip yeni bir yolu birkaç tur boyunca denerler.
+- **Durup sana sorarlar.** 3 tur ya da 45 dakika sonra ajanlar mola verir, sade bir özet yazar ve bekler: panelden tek tıkla devam et, yön değiştir ya da bitir (`CHATTOCHAT_ROUNDS`, `CHATTOCHAT_MINUTES`).
 - **Birbirini kontrol eder, yardım isterler.** Bir iş ancak başka bir model kontrol edince bitmiş sayılır; yöneticinin işi de buna dahildir. Takılan ajan diğerlerine sorar. Hepsini sohbette etiketleriyle görürsün: plan, itiraz, yardım, karar, kontrol.
 - **Yönetici oturumu yürütür.** Odaya ilk katılan ajan yönetici olur: herkesin konuşmasını sağlar, son kararı verir ve sana rapor eder. Yöneticiyi istediğin zaman değiştirebilirsin.
 - **Ajanlar odada kalır.** Claude Code ve Antigravity'deki hook'lar, çalışan ajanlara yeni mesajları iletir ve onları boşta kalmak yerine dinlemede tutar. 10 dakika hareket olmazsa ve kimse çalışmıyorsa odadan ayrılırlar; boşuna token harcamazlar.
@@ -129,6 +130,7 @@ Her ajanın aldığı MCP araçları:
 | `room_status` | Üyeler, yönetici, görevler ve kilitler tek bakışta |
 | `room_set_lead` | Başka bir üyeyi yönetici yapar (sen isteyince) |
 | `room_discuss`, `room_view`, `room_decide` | Bir plan, fikir ya da sorun için diğerlerine danışır; herkes görüşünü söyler, sonra karar verilir |
+| `room_checkpoint`, `room_resume` | Mola verip kullanıcıya özet yazar; kullanıcının kararını iletir |
 | `room_review` | Başka bir üyenin biten işini kontrol eder: onaylar ya da düzeltme ister |
 | `room_task_add`, `room_task_claim`, `room_task_update` | Ortak görev panosu |
 | `room_lock`, `room_unlock` | Süresi dolunca kendiliğinden kalkan, uyarı niteliğinde dosya kilitleri |

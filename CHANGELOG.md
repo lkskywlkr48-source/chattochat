@@ -16,6 +16,7 @@ First version.
 - `status` and `say` commands for the terminal.
 - Discussions (`room_discuss`, `room_view`, `room_decide`): agents must consult every present member before tasks can be added, and can ask for help or ideas the same way.
 - `invent` discussions for hard problems: known approaches are listed and set aside, and every member must bring a different idea before the team decides what to test.
+- Checkpoints (`room_checkpoint`, `room_resume`): after 3 rounds or 45 minutes no new round can start until the user chooses to continue, change direction or finish. Two rounds without anything new end a run early.
 - Peer review (`room_review`): an agent's finished task waits until another member approves it.
 - The chat shows these steps with tags, in English and Turkish.
 - Running `init` again updates the ChatToChat block in instruction files and keeps everything else.
