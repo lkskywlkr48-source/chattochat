@@ -463,3 +463,33 @@ test('a run also ends after 45 minutes or two rounds that taught nothing', () =>
   store.leave(dir, 'opus'); store.join(dir, 'opus');
   assert.equal(store.getRun(dir).state, 'paused');
 });
+
+test('clearing the room starts afresh, keeps the memory and archives the old chat', async () => {
+  const dir = tmpProject(); const opus = mcpClient(dir);
+  const text = 'A complete sentence with enough words to count.';
+  const state = fs.readFileSync(path.join(dir, '.brain', 'STATE.md'), 'utf8');
+  try {
+    store.join(dir, 'gemini'); store.leave(dir, 'gemini');
+    await opus.tool('room_join', { project_dir: dir, name: 'opus', model: 'o' });
+    await opus.tool('room_discuss', { kind: 'plan', topic: 'x', view: text, done_when: text });
+    await opus.tool('room_checkpoint', { summary: text });
+    panel.act(dir, 'task', { title: 'old work' });
+    await opus.tool('room_inbox');
+    const before = store.readMessages(dir).at(-1).n;
+
+    const { archive } = panel.act(dir, 'clear');
+    assert.deepEqual(store.readMessages(dir).map((m) => [m.n, m.thread]), [[before + 1, 'cleared']]);
+    assert.equal(store.listTasks(dir).length + store.listDiscussions(dir).length, 0);
+    assert.equal(store.getRun(dir).state, 'idle');
+    assert.deepEqual(store.listMembers(dir).map((m) => m.name), ['opus']);
+    assert.equal(store.getLead(dir), 'opus');
+    assert.equal(fs.readFileSync(path.join(dir, '.brain', 'STATE.md'), 'utf8'), state);
+    assert.match(fs.readFileSync(path.join(archive, 'messages.jsonl'), 'utf8'), /complete sentence/);
+    assert.match(fs.readFileSync(path.join(archive, 'tasks.json'), 'utf8'), /old work/);
+
+    // An agent that is still here hears about it and gets what comes next.
+    assert.match((await opus.tool('room_inbox')).text, /cleared the room/);
+    panel.act(dir, 'post', { text: 'new topic' });
+    assert.match((await opus.tool('room_inbox')).text, /new topic/);
+  } finally { opus.close(); }
+});

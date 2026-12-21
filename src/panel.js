@@ -38,6 +38,8 @@ export function act(root, action, body = {}) {
       return store.updateTask(root, 'user', body.id, body);
     case 'resume':
       return store.resumeRun(root, 'user', body);
+    case 'clear':
+      return store.clearRoom(root);
     case 'lead': {
       const who = store.setLead(root, body.name, 'user');
       store.post(root, { from: 'user', to: ['all'], text: `${who} now leads the room.` });

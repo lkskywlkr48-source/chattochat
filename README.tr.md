@@ -28,6 +28,7 @@ ChatToChat onlara eksik olan iki şeyi verir: **projenin içinde duran bir hafı
 - **Önce istişare ederler.** Her yeni hedefte ajanlar tartışır: biri öneri getirir, diğer modellerin her biri kendi görüşünü söyler, itiraz eder ya da daha iyisini önerir, sonra karar verirler. Odadaki herkes konuşmadan görev dağıtılamaz.
 - **Yeni yol ararlar.** Zor bir problemde bilinen denemeleri listeleyip kenara koyarlar, her model farklı bir fikir getirir, bunları birleştirip yeni bir yolu birkaç tur boyunca denerler.
 - **Durup sana sorarlar.** 3 tur ya da 45 dakika sonra ajanlar mola verir, sade bir özet yazar ve bekler: panelden tek tıkla devam et, yön değiştir ya da bitir (`CHATTOCHAT_ROUNDS`, `CHATTOCHAT_MINUTES`).
+- **İstediğinde sıfırdan başla.** Paneldeki "Sohbeti temizle" mesajları, görevleri ve tartışmaları temizler. Proje hafızası kalır, eski sohbet `.brain/room/archive/` içinde saklanır.
 - **Birbirini kontrol eder, yardım isterler.** Bir iş ancak başka bir model kontrol edince bitmiş sayılır; yöneticinin işi de buna dahildir. Takılan ajan diğerlerine sorar. Hepsini sohbette etiketleriyle görürsün: plan, itiraz, yardım, karar, kontrol.
 - **Yönetici oturumu yürütür.** Odaya ilk katılan ajan yönetici olur: herkesin konuşmasını sağlar, son kararı verir ve sana rapor eder. Yöneticiyi istediğin zaman değiştirebilirsin.
 - **Ajanlar odada kalır.** Claude Code ve Antigravity'deki hook'lar, çalışan ajanlara yeni mesajları iletir ve onları boşta kalmak yerine dinlemede tutar. 10 dakika hareket olmazsa ve kimse çalışmıyorsa odadan ayrılırlar; boşuna token harcamazlar.

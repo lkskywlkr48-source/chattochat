@@ -548,6 +548,46 @@ export function resumeRun(root, by, { choice, text = '' }) {
   return run;
 }
 
+// ---------- starting over ----------
+
+/**
+ * Empty the room for a fresh start: messages, tasks, discussions and the run.
+ * The old files move to room/archive/<time>/; the .brain/*.md memory is untouched.
+ * One marker message stays, so message numbers (and everybody's read position)
+ * keep counting up and agents that are still here learn what happened.
+ */
+export function clearRoom(root) {
+  return withLock(root, () => {
+    const n = lastN(root) + 1;
+    const archive = f(root, path.join('archive', new Date().toISOString().replace(/[:.]/g, '-')));
+    fs.mkdirSync(archive, { recursive: true });
+    for (const name of ['messages.jsonl', 'tasks.json', 'discussions.json']) {
+      if (fs.existsSync(f(root, name))) fs.copyFileSync(f(root, name), path.join(archive, name));
+    }
+    const all = Object.entries(readJSON(f(root, 'members.json'), {}));
+    const here = Object.fromEntries(all.filter(([, m]) => m.status !== 'left' && Date.now() - Date.parse(m.lastSeen) < GONE_MS));
+    const cursors = readJSON(f(root, 'cursors.json'), {});
+    const room = readJSON(f(root, 'room.json'), {});
+    if (!here[room.lead]) {
+      room.lead = Object.keys(here).sort((a, b) => here[a].joined.localeCompare(here[b].joined))[0] ?? null;
+      room.leadSetBy = 'cleared';
+    }
+    writeJSON(f(root, 'tasks.json'), []);
+    writeJSON(f(root, 'discussions.json'), []);
+    writeJSON(f(root, 'run.json'), { n: getRun(root).n });
+    writeJSON(f(root, 'locks.json'), liveLocks(root).filter((l) => here[l.owner]));
+    writeJSON(f(root, 'members.json'), here);
+    writeJSON(f(root, 'cursors.json'), Object.fromEntries(Object.entries(cursors).filter(([name]) => here[name])));
+    writeJSON(f(root, 'room.json'), room);
+    const marker = { n, ts: new Date().toISOString(), from: 'user', to: ['all'], thread: 'cleared',
+      text: 'I cleared the room. The earlier messages, tasks and discussions no longer count: stop work that belongs to them, then call room_wait for my next message.' };
+    const tmp = f(root, `messages.${process.pid}.tmp`);
+    fs.writeFileSync(tmp, JSON.stringify(marker) + '\n');
+    fs.renameSync(tmp, f(root, 'messages.jsonl'));
+    return { archive };
+  });
+}
+
 // ---------- advisory file locks ----------
 
 function liveLocks(root) {

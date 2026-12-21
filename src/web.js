@@ -60,7 +60,7 @@ export function createServer(root, port) {
         if (req.headers['x-chattochat'] !== '1') return json(res, 403, { error: 'missing header' });
         const body = await readBody(req);
         const action = url.pathname.replace(/^\/api\//, '');
-        if (['post', 'task', 'task/update', 'lead', 'resume'].includes(action)) return json(res, 200, act(root, action, body));
+        if (['post', 'task', 'task/update', 'lead', 'resume', 'clear'].includes(action)) return json(res, 200, act(root, action, body));
       }
       json(res, 404, { error: 'not found' });
     } catch (e) {
