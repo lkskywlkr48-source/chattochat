@@ -2,6 +2,7 @@
 // Everything lives in <project>/.brain/room/ so that any process (one MCP
 // server per agent, the web panel, the CLI) can share it without a daemon.
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 
 export const RESERVED = new Set(['all', 'user', 'everyone', 'system']);
@@ -158,20 +159,33 @@ function touchUnlocked(root, name) {
   if (members[name]) { members[name].lastSeen = new Date().toISOString(); writeJSON(f(root, 'members.json'), members); }
 }
 
-export function join(root, rawName, { model = '', tool = '', role = '', host = null } = {}) {
+const alive = (pid) => { try { process.kill(pid, 0); return true; } catch (e) { return e.code === 'EPERM'; } };
+const TAKEN_MS = 5 * 60_000; // a name seen this recently may still be in use
+
+/**
+ * One IDE window can run many chats through a single MCP server, so a process
+ * does not identify an agent. `chat` is the chat's own id when the IDE tells us,
+ * `server` the pid of the MCP server the agent joined through.
+ */
+export function join(root, rawName, { model = '', tool = '', role = '', host = null, chat = '', server = null, takeOver = false } = {}) {
   const name = normalizeName(rawName);
   if (RESERVED.has(name)) throw new Error(`"${name}" is reserved; pick another name`);
   return withLock(root, () => {
     const members = readJSON(f(root, 'members.json'), {});
     const now = new Date().toISOString();
     const prev = members[name];
+    if (!takeOver && prev && prev.status !== 'left' && prev.server && alive(prev.server) && !(chat && prev.chat === chat)
+      && Date.now() - Date.parse(prev.lastSeen) < TAKEN_MS) {
+      throw new Error(`"${name}" is already in the room from another chat. Join with a different name (e.g. "${name}-2") and tell the user. Only if you are that same chat, or the user says the other one is closed, call room_join again with take_over: true.`);
+    }
+    // The same chat under a new name: its old name leaves.
+    if (chat) for (const [n, m] of Object.entries(members)) if (n !== name && m.chat === chat) { m.status = 'left'; m.activity = ''; delete m.chat; }
     members[name] = { model: String(model).slice(0, 60), tool: String(tool).slice(0, 60), role: String(role).slice(0, 120),
       joined: prev?.joined ?? now, since: now, lastSeen: now, status: 'active', activity: 'working' };
     // The IDE process that hosts this agent; hooks use it to tell which member they belong to.
-    if (Number.isInteger(host) && host > 1) {
-      for (const m of Object.values(members)) if (m.host === host && m !== members[name]) delete m.host;
-      members[name].host = host;
-    }
+    if (Number.isInteger(host) && host > 1) members[name].host = host;
+    if (chat) members[name].chat = String(chat);
+    if (server) members[name].server = server;
     // Agents whose window was closed never said goodbye; don't let them keep the lead.
     for (const m of Object.values(members)) if (m.status !== 'left' && Date.now() - Date.parse(m.lastSeen) > GONE_MS) { m.status = 'left'; m.activity = ''; }
     writeJSON(f(root, 'members.json'), members);
@@ -219,12 +233,43 @@ export function setActivity(root, rawName, activity) {
   });
 }
 
-/** The member (not left) whose agent runs inside the given host process. */
-export function memberByHost(root, host) {
-  if (!Number.isInteger(host) || host <= 1) return null;
-  const members = readJSON(f(root, 'members.json'), {});
-  const hit = Object.entries(members).find(([, m]) => m.host === host && m.status !== 'left');
+/** The member (not left) that a chat id belongs to, or null. */
+export function memberByChat(root, chat) {
+  const hit = chat && Object.entries(readJSON(f(root, 'members.json'), {})).find(([, m]) => m.chat === chat && m.status !== 'left');
   return hit ? hit[0] : null;
+}
+
+/** Name under which a chat last joined this room, read from the IDE's transcript; undefined if there is no transcript. */
+function nameInTranscript(root, file) {
+  let text;
+  try { text = fs.readFileSync(String(file).replace(/^~(?=\/)/, os.homedir()), 'utf8'); } catch { return undefined; }
+  const real = (p) => { try { return fs.realpathSync(p); } catch { return p; } };
+  let name = null;
+  for (const m of text.matchAll(/Joined the room as \\*"([a-z0-9][a-z0-9_-]{0,31})\\*" in ([^"]+?)\.\\+n/g)) if (real(m[2]) === real(root)) name = m[1];
+  return name;
+}
+
+/**
+ * Which member a hook belongs to. Hosts with one process per chat are matched by
+ * process. When the IDE names the chat, only that chat's own member will do: the
+ * other chats of the same window share the process.
+ */
+export function memberForHook(root, { host, chat, transcript }) {
+  const known = memberByChat(root, chat);
+  if (known) return known;
+  if (!Number.isInteger(host) || host <= 1) return null;
+  const here = Object.entries(readJSON(f(root, 'members.json'), {})).filter(([, m]) => m.host === host && m.status !== 'left');
+  if (!chat) return here.sort((a, b) => b[1].since.localeCompare(a[1].since))[0]?.[0] ?? null;
+  const unbound = here.filter(([, m]) => !m.chat).map(([n]) => n);
+  if (!unbound.length) return null;
+  const name = nameInTranscript(root, transcript);
+  if (name === undefined) return unbound.length === 1 ? unbound[0] : null;
+  if (!unbound.includes(name)) return null;
+  withLock(root, () => {
+    const members = readJSON(f(root, 'members.json'), {});
+    if (members[name] && !members[name].chat) { members[name].chat = chat; writeJSON(f(root, 'members.json'), members); }
+  });
+  return name;
 }
 
 /** True when `name` has nothing to wait for: a quiet room and nobody else at work. */

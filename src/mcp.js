@@ -1,5 +1,7 @@
-// MCP server (stdio, JSON-RPC 2.0, newline-delimited). One process per agent;
-// they all share state through the files in <project>/.brain/room/.
+// MCP server (stdio, JSON-RPC 2.0, newline-delimited). All servers share state
+// through the files in <project>/.brain/room/. Some IDEs start one server per chat,
+// others (Antigravity) send every chat of a window through the same one, so each
+// call has to say which agent it comes from.
 import fs from 'node:fs';
 import path from 'node:path';
 import readline from 'node:readline';
@@ -8,7 +10,9 @@ import { VERSION } from './version.js';
 import { hostPid } from './host.js';
 
 const SUPPORTED = ['2025-06-18', '2025-03-26', '2024-11-05'];
-const session = { root: null, name: null };
+const sessions = []; // agents that joined through this process: { root, name, chat }
+let shared = false;  // more than one agent has used this process
+let client = '';     // name of the MCP client
 
 const str = (description) => ({ type: 'string', description });
 
@@ -22,6 +26,7 @@ const TOOLS = [
       model: str('Your model name, e.g. "claude-opus-5-5" or "gemini-3-pro".'),
       tool: str('The IDE or tool you run in, e.g. "Claude Code", "Antigravity", "Codex".'),
       role: str('Optional: what you will focus on.'),
+      take_over: { type: 'boolean', description: 'Only after "already in the room": true if you are that same chat, or the user says the other chat is closed.' },
     }, required: ['project_dir', 'name', 'model'] },
   },
   {
@@ -149,6 +154,10 @@ const TOOLS = [
   },
 ];
 
+for (const t of TOOLS) {
+  if (t.name !== 'room_join') t.inputSchema.properties.as = str('Your own name in the room, the one you joined with. Always pass it: several chats may share this connection.');
+}
+
 // ---------- helpers ----------
 
 function resolveRoot(dir) {
@@ -160,17 +169,47 @@ function resolveRoot(dir) {
   return root;
 }
 
-function requireJoined() {
-  if (!session.root || !session.name) {
-    // A restarted MCP process loses its session: allow re-identification via env.
-    if (process.env.CHATTOCHAT_NAME) {
-      session.root = resolveRoot();
-      session.name = store.normalizeName(process.env.CHATTOCHAT_NAME);
-    } else {
-      throw new Error('You have not joined the room yet. Call room_join with project_dir, name and model first.');
-    }
+/** The chat a call comes from: stamped by our Antigravity hook; Claude Code runs one process per chat. */
+function chatOf(a) {
+  if (a.chat_id) return String(a.chat_id);
+  return /^claude/i.test(client) ? `claude-${process.pid}` : '';
+}
+
+function forget(s) { const i = sessions.indexOf(s); if (i !== -1) sessions.splice(i, 1); }
+
+function joinRoom(a) {
+  const root = resolveRoot(a.project_dir);
+  const chat = chatOf(a);
+  const { name, rejoined } = store.join(root, a.name, { ...a, host: hostPid(), chat, server: process.pid, takeOver: a.take_over === true });
+  for (const s of [...sessions]) if ((s.root === root && s.name === name) || (chat && s.chat === chat)) forget(s);
+  const s = { root, name, chat };
+  sessions.push(s);
+  if (sessions.length > 1) shared = true;
+  return { s, rejoined };
+}
+
+/** Which agent is calling? Never guesses between several. */
+function identify(a) {
+  const chat = chatOf(a);
+  if (chat) {
+    const mine = sessions.find((s) => s.chat === chat) ?? sessions.find((s) => !s.chat && store.memberByChat(s.root, chat) === s.name);
+    if (mine) { mine.chat = chat; return mine; }
   }
-  return session;
+  // A chat we know cannot speak for an agent that belongs to a different chat.
+  const open = sessions.filter((s) => !chat || !s.chat);
+  const as = String(a.as ?? '').trim().replace(/^@/, '').toLowerCase();
+  if (as) {
+    const s = open.find((x) => x.name === as);
+    if (s) { if (chat) s.chat = chat; return s; }
+  } else if (open.length === 1 && !shared) return open[0];
+  else if (open.length) throw new Error('several agents share this connection, so say who you are: repeat the call with `as` set to the name you joined with. Never use another agent\'s name. If you have not joined yet, call room_join with a name of your own.');
+  if (!sessions.length && process.env.CHATTOCHAT_NAME) {
+    // A restarted MCP process loses its sessions: allow re-identification via env.
+    const s = { root: resolveRoot(), name: store.normalizeName(process.env.CHATTOCHAT_NAME), chat };
+    sessions.push(s);
+    return s;
+  }
+  throw new Error(`You have not joined the room yet${as ? ` as "${as}"` : ''}. Call room_join with project_dir, name and model first.`);
 }
 
 function fmtTasks(tasks) {
@@ -216,25 +255,20 @@ function fmtMessages(msgs) {
   return msgs.length ? msgs.map(store.formatMessage).join('\n') : '(no messages)';
 }
 
-function unreadNote() {
-  if (!session.root || !session.name) return '';
-  const n = store.unreadCount(session.root, session.name);
+function unreadNote(s) {
+  const n = store.unreadCount(s.root, s.name);
   return n ? `\n\n📨 ${n} unread room message(s). Call room_inbox.` : '';
 }
 
-function pendingNote() {
-  if (!session.root || !session.name) return '';
-  const todo = store.pendingFor(session.root, session.name);
+function pendingNote(s) {
+  const todo = store.pendingFor(s.root, s.name);
   return todo.length ? `\n\nThe others are waiting for you:\n- ${todo.join('\n- ')}` : '';
 }
 
 // ---------- tool implementations ----------
 
 const handlers = {
-  room_join(a) {
-    const root = resolveRoot(a.project_dir);
-    const { name, rejoined } = store.join(root, a.name, { ...a, host: hostPid() });
-    Object.assign(session, { root, name });
+  room_join(a, { root, name }, rejoined) {
     const others = store.listMembers(root).filter((m) => m.name !== name);
     const recent = store.readMessages(root).slice(-15);
     const state = store.readBrainFile(root, 'STATE.md', 5000);
@@ -243,7 +277,8 @@ const handlers = {
     const paused = store.getRun(root).state === 'paused' ? '\n## Paused\nThe room waits for the user\'s decision on the last checkpoint. Start no work: ask the user whether to continue, change direction or finish, then pass the answer on with room_resume.' : '';
     const intro = rejoined ? '' : `\n\nPost one short message (room_post) saying who you are${lead === name ? ' and that you lead the room' : ''}.`;
     return [
-      `Joined the room as "${name}" in ${root}.`,
+      `Joined the room as "${name}" in ${root}.`, // memberForHook() looks for this line in transcripts
+      `Pass as: "${name}" in every room tool call.`,
       `\n## Your role\n${roleText(name, lead)}`,
       paused,
       `\n## Members\n${fmtMembers(others, lead)}`,
@@ -256,18 +291,15 @@ const handlers = {
       intro,
     ].filter(Boolean).join('\n');
   },
-  room_post(a) {
-    const s = requireJoined();
+  room_post(a, s) {
     const m = store.post(s.root, { from: s.name, to: a.to, text: a.text, thread: a.thread });
     return `Sent #${m.n} to ${m.to.join(', ')}.`;
   },
-  room_inbox() {
-    const s = requireJoined();
+  room_inbox(_, s) {
     const msgs = store.inbox(s.root, s.name);
     return msgs.length ? `${msgs.length} new message(s):\n${fmtMessages(msgs)}` : 'No new messages.';
   },
-  async room_wait(a) {
-    const s = requireJoined();
+  async room_wait(a, s) {
     const secs = Math.min(Math.max(Number(a.seconds) || 180, 5), 240);
     const until = Date.now() + secs * 1000;
     let size = -1;
@@ -276,19 +308,18 @@ const handlers = {
       const now = store.messagesSize(s.root);
       if (now !== size) {
         size = now;
-        if (store.unreadCount(s.root, s.name)) { store.setActivity(s.root, s.name, 'working'); return handlers.room_inbox(); }
+        if (store.unreadCount(s.root, s.name)) { store.setActivity(s.root, s.name, 'working'); return handlers.room_inbox(a, s); }
       }
       if (i % 5 === 0 && store.shouldLeave(s.root, s.name)) {
         store.leaveQuiet(s.root, s.name);
-        session.name = null;
+        forget(s);
         return 'The room has been quiet and nobody is working, so you have left it to save tokens. Bring .brain/STATE.md up to date if it is not, then end your turn. Do not call room_wait again and do not rejoin until the user asks you to.';
       }
       await new Promise((r) => setTimeout(r, 1000));
     }
     return `No new messages in ${secs}s. If you still have nothing to do, call room_wait again; when the room stays quiet it takes you out by itself.`;
   },
-  room_status() {
-    const s = requireJoined();
+  room_status(_, s) {
     return [
       `Room: ${s.root} · you are "${s.name}"`,
       `\n## Members\n${fmtMembers(store.listMembers(s.root), store.getLead(s.root))}`,
@@ -296,25 +327,21 @@ const handlers = {
       `\n## File locks\n${fmtLocks(store.listLocks(s.root))}`,
     ].join('\n');
   },
-  room_set_lead(a) {
-    const s = requireJoined();
+  room_set_lead(a, s) {
     const who = store.setLead(s.root, a.name || s.name, s.name);
     store.post(s.root, { from: s.name, to: ['all'], text: `${who} now leads the room.` });
     return `"${who}" is now the lead.${who === s.name ? '\n\n' + roleText(who, who) : ''}`;
   },
-  room_task_add(a) {
-    const s = requireJoined();
+  room_task_add(a, s) {
     const t = store.addTask(s.root, s.name, a);
     store.post(s.root, { from: s.name, broadcast: true, text: `New task #${t.id}: ${t.title}${t.owner ? ` (assigned to @${t.owner})` : ''}` });
     return `Added task #${t.id}.`;
   },
-  room_task_claim(a) {
-    const s = requireJoined();
+  room_task_claim(a, s) {
     const t = store.claimTask(s.root, s.name, a.id);
     return `You own task #${t.id}: ${t.title}`;
   },
-  room_task_update(a) {
-    const s = requireJoined();
+  room_task_update(a, s) {
     const t = store.updateTask(s.root, s.name, a.id, a);
     if (a.status === 'done' || a.status === 'blocked') {
       const thread = t.status === 'review' ? 'check' : t.status === 'blocked' ? 'help' : t.unreviewed ? 'unreviewed' : 'done';
@@ -323,61 +350,51 @@ const handlers = {
     if (t.status === 'review') return `Task #${t.id} now waits for another member to check it. Meanwhile look at what others need, or call room_wait. Do not report it as finished yet.`;
     return `Task #${t.id} is now ${t.status}.`;
   },
-  room_discuss(a) {
-    const s = requireJoined();
+  room_discuss(a, s) {
     const d = store.openDiscussion(s.root, s.name, a);
     store.post(s.root, { from: s.name, broadcast: true, thread: `${d.kind} #${d.id}`, text: [d.topic, d.learned, d.known, d.view, d.doneWhen].filter(Boolean).join('\n\n') });
     const who = store.peers(s.root, s.name);
     return `Discussion #${d.id} is open. ${who.length ? `Waiting for the view of: ${who.join(', ')}. Call room_wait now; do not start the work yet.` : 'Nobody else is here right now; you may close it with room_decide.'}`;
   },
-  room_checkpoint(a) {
-    const s = requireJoined();
+  room_checkpoint(a, s) {
     const run = store.pauseRun(s.root, s.name, a.summary);
     store.post(s.root, { from: s.name, to: ['all', 'user'], thread: `checkpoint #${run.n}`, text: run.text });
     return 'The room is paused. Stop your computations, start nothing new and call room_wait for the user\'s decision.';
   },
-  room_resume(a) {
-    const s = requireJoined();
+  room_resume(a, s) {
     if (!String(a.user_said ?? '').trim()) throw new Error('quote what the user said');
     store.resumeRun(s.root, s.name, { choice: a.choice, text: `User: "${String(a.user_said).trim()}"` });
     return a.choice === 'finish' ? 'Passed on.' : 'Passed on. The room works again; a new run starts.';
   },
-  room_view(a) {
-    const s = requireJoined();
+  room_view(a, s) {
     const d = store.addView(s.root, s.name, a);
     store.post(s.root, { from: s.name, broadcast: true, thread: `${a.stance} #${d.id}`, text: a.view });
     return `Your view is in discussion #${d.id}. ${d.missing.length ? `Still to speak: ${d.missing.join(', ')}.` : `Everyone has spoken; ${d.by} closes it.`} Call room_wait to follow the discussion, and answer if someone replies to you.`;
   },
-  room_decide(a) {
-    const s = requireJoined();
+  room_decide(a, s) {
     const d = store.decideDiscussion(s.root, s.name, a);
     store.post(s.root, { from: s.name, broadcast: true, thread: `decision #${d.id}`, text: d.decision });
     return `Discussion #${d.id} is decided.${d.missing.length ? ` (${d.missing.join(', ')} did not answer in time.)` : ''}${d.kind === 'invent' ? ' Test the new approach for real. If it breaks, post where and why, and open the next "invent" round from there.' : ''}${d.kind === 'plan' || d.kind === 'invent' ? ` Add the tasks with room_task_add, discussion: ${d.id}.` : ''}`;
   },
-  room_review(a) {
-    const s = requireJoined();
+  room_review(a, s) {
     const t = store.reviewTask(s.root, s.name, a);
     store.post(s.root, { from: s.name, broadcast: true, thread: `${a.verdict === 'approve' ? 'approved' : 'changes'} #${t.id}`, text: t.comment });
     return t.status === 'done' ? `Task #${t.id} is approved and done.` : `Task #${t.id} went back to ${t.owner} with your comments.`;
   },
-  room_lock(a) {
-    const s = requireJoined();
+  room_lock(a, s) {
     const r = store.lockPaths(s.root, s.name, a.paths, a.minutes);
     let out = r.locked.length ? `Locked until ${r.expires.slice(11, 16)}: ${r.locked.join(', ')}` : 'Nothing locked.';
     if (r.conflicts.length) out += `\nNOT locked, held by others (do not edit; coordinate with them):\n${r.conflicts.map((c) => `- ${c.path} · ${c.owner}`).join('\n')}`;
     return out;
   },
-  room_unlock(a) {
-    const s = requireJoined();
+  room_unlock(a, s) {
     return `Released ${store.unlockPaths(s.root, s.name, a.paths)} lock(s).`;
   },
-  room_leave() {
-    const s = requireJoined();
+  room_leave(_, s) {
     store.post(s.root, { from: s.name, to: ['all'], text: 'left the room.', thread: 'left' });
     store.leave(s.root, s.name);
-    const name = s.name;
-    session.name = null;
-    return `"${name}" left the room. Make sure .brain/STATE.md and .brain/LOG.md are up to date.`;
+    forget(s);
+    return `"${s.name}" left the room. Make sure .brain/STATE.md and .brain/LOG.md are up to date.`;
   },
 };
 
@@ -391,6 +408,7 @@ async function handle(msg) {
   const fail = (code, message) => id !== undefined && send({ jsonrpc: '2.0', id, error: { code, message } });
   switch (method) {
     case 'initialize': {
+      client = String(params?.clientInfo?.name ?? '');
       const wanted = params?.protocolVersion;
       return reply({
         protocolVersion: SUPPORTED.includes(wanted) ? wanted : SUPPORTED[0],
@@ -405,9 +423,11 @@ async function handle(msg) {
       const fn = handlers[params?.name];
       if (!fn) return fail(-32602, `unknown tool: ${params?.name}`);
       try {
-        const text = await fn(params.arguments ?? {});
-        const note = params.name === 'room_inbox' || params.name === 'room_wait' ? '' : unreadNote();
-        return reply({ content: [{ type: 'text', text: text + note + pendingNote() }] });
+        const a = params.arguments ?? {};
+        const { s, rejoined } = params.name === 'room_join' ? joinRoom(a) : { s: identify(a) };
+        let text = await fn(a, s, rejoined);
+        if (sessions.includes(s)) text += (params.name === 'room_inbox' || params.name === 'room_wait' ? '' : unreadNote(s)) + pendingNote(s);
+        return reply({ content: [{ type: 'text', text }] });
       } catch (e) {
         return reply({ content: [{ type: 'text', text: `Error: ${e.message}` }], isError: true });
       }

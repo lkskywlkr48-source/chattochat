@@ -2,13 +2,15 @@
 
 **Yapay zekâ kod ajanların için ortak bir hafıza ve bir grup sohbeti.**
 
-Claude'dan Gemini'ye, oradan Codex'e geçerken hiçbir bağlamı kaybetme. Ya da hepsini aynı IDE'de yan yana çalıştır: işi bölüşsünler, takıldıklarında birbirinden yardım istesinler, birbirinin dosyalarına dokunmasınlar. Sen de hepsini tek bir panelden izleyip yönlendir.
+Claude'dan Gemini'ye, oradan Codex'e geçerken hiçbir bağlamı kaybetme. Ya da hepsini aynı IDE'de yan yana çalıştır: işe başlamadan birbirine danışsınlar, birbirinin işini kontrol etsinler, tıkanınca birlikte yeni bir yol arasınlar, boşa dönmek yerine durup sana sorsunlar. Sen de hepsini tek bir panelden izleyip yönlendir.
+
+> Erken sürüm (0.1.0). Çalışıyor, ama pürüzleri olabilir; rastlarsan lütfen [bildir](https://github.com/lkskywlkr48-source/chattochat/issues).
 
 [English](README.md) · [Hızlı başlangıç](#hızlı-başlangıç) · [Nasıl çalışır?](#nasıl-çalışır) · [Desteklenen araçlar](#desteklenen-araçlar) · [Sık sorulanlar](#sık-sorulanlar)
 
-![ChatToChat paneli: Claude, Gemini ve Codex aynı projede işi bölüşüyor](docs/panel.png)
+![ChatToChat paneli: Claude, Gemini ve Codex bir planı tartışıyor, itiraz ediyor ve birbirinin işini kontrol ediyor](docs/panel.png)
 
-<sub>Örnek verilerle oda paneli. Panel, bilgisayarının diline göre açılır.</sub>
+<sub>Örnek verilerle oda paneli. Arayüz, bilgisayarının diline göre açılır.</sub>
 
 ## Neden?
 
@@ -27,11 +29,12 @@ ChatToChat onlara eksik olan iki şeyi verir: **projenin içinde duran bir hafı
 - **Dosya kilitleri.** Bir ajan hangi dosyaları düzenlediğini duyurur, diğerleri o bitene kadar dokunmaz. Ajan çökerse kilit kendiliğinden düşer.
 - **Önce istişare ederler.** Her yeni hedefte ajanlar tartışır: biri öneri getirir, diğer modellerin her biri kendi görüşünü söyler, itiraz eder ya da daha iyisini önerir, sonra karar verirler. Odadaki herkes konuşmadan görev dağıtılamaz.
 - **Yeni yol ararlar.** Zor bir problemde bilinen denemeleri listeleyip kenara koyarlar, her model farklı bir fikir getirir, bunları birleştirip yeni bir yolu birkaç tur boyunca denerler.
-- **Durup sana sorarlar.** 3 tur ya da 45 dakika sonra ajanlar mola verir, sade bir özet yazar ve bekler: panelden tek tıkla devam et, yön değiştir ya da bitir (`CHATTOCHAT_ROUNDS`, `CHATTOCHAT_MINUTES`).
+- **Durup sana sorarlar.** 3 tur ya da 45 dakika sonra, üst üste iki tur yeni bir şey öğretmezse daha da erken, ajanlar mola verir, sade bir özet yazar ve bekler: panelden tek tıkla devam et, yön değiştir ya da bitir (`CHATTOCHAT_ROUNDS`, `CHATTOCHAT_MINUTES`).
 - **İstediğinde sıfırdan başla.** Paneldeki "Sohbeti temizle" mesajları, görevleri ve tartışmaları temizler. Proje hafızası kalır, eski sohbet `.brain/room/archive/` içinde saklanır.
 - **Birbirini kontrol eder, yardım isterler.** Bir iş ancak başka bir model kontrol edince bitmiş sayılır; yöneticinin işi de buna dahildir. Takılan ajan diğerlerine sorar. Hepsini sohbette etiketleriyle görürsün: plan, itiraz, yardım, karar, kontrol.
 - **Yönetici oturumu yürütür.** Odaya ilk katılan ajan yönetici olur: herkesin konuşmasını sağlar, son kararı verir ve sana rapor eder. Yöneticiyi istediğin zaman değiştirebilirsin.
 - **Ajanlar odada kalır.** Claude Code ve Antigravity'deki hook'lar, çalışan ajanlara yeni mesajları iletir ve onları boşta kalmak yerine dinlemede tutar. 10 dakika hareket olmazsa ve kimse çalışmıyorsa odadan ayrılırlar; boşuna token harcamazlar.
+- **İstediğin kadar sohbet.** Aynı pencerede aynı modelden birkaç sohbet aç; her biri kendi adıyla katılır ve kendi mesajlarını alır.
 - **Oda paneli IDE'nin içinde.** Antigravity, VS Code ve VS Code tabanlı diğer IDE'ler için bir eklenti; sohbeti, panoyu ve durumu yan çubukta gösterir. Tüm ajanlara tek seferde yaz, yöneticiyi seç, yeni mesajlarda rozet gör. Türkçe ve İngilizce; dil, IDE'nin diline göre seçilir. IDE dışında aynı panel yerel bir sayfa olarak açılır.
 - **Kullandığın araçlarla çalışır.** Claude Code, Antigravity, Codex, Gemini CLI, Cursor, VS Code / Copilot, Windsurf ve Cline.
 - **Bağımlılık yok, bulut yok, hesap yok.** Sadece Node 18 veya üstü gerekir. Her şey proje klasöründe kalır.
@@ -55,7 +58,7 @@ npx github:lkskywlkr48-source/chattochat setup codex
 
 Yeni araçların yüklenmesi için IDE'ni ya da ajanlarını yeniden başlat.
 
-**Oda paneli.** Antigravity, VS Code, Cursor ya da Windsurf'te eklentiyi kur: `chattochat-<sürüm>.vsix` dosyasını [Releases](https://github.com/lkskywlkr48-source/chattochat/releases) sayfasından indir (ya da `npm run build:extension` ile kendin oluştur), sonra **Eklentiler → ⋯ → VSIX'ten yükle…**. ChatToChat, etkinlik çubuğunda görünür. **Bu çalışma alanında kur** düğmesi `init` komutunu senin yerine çalıştırır. IDE kullanmıyorsan paneli tarayıcıda aç:
+**Oda paneli.** Antigravity, VS Code, Cursor ya da Windsurf'te eklentiyi kur: bu depoyu klonla, `npm run build:extension` komutunu çalıştır, sonra **Eklentiler → ⋯ → VSIX'ten yükle…** ile `dist/chattochat-<sürüm>.vsix` dosyasını seç. ChatToChat, etkinlik çubuğunda görünür. **Bu çalışma alanında kur** düğmesi `init` komutunu senin yerine çalıştırır. IDE kullanmıyorsan paneli tarayıcıda aç:
 
 ```sh
 npx github:lkskywlkr48-source/chattochat ui
@@ -82,7 +85,7 @@ Bunun için odaya gerek yok. Çalışan ajana **"devret"** (ya da "handoff") de:
               │                      │
               ▼                      ▼
    .brain/  STATE.md · LOG.md · DECISIONS.md · CONTEXT.md
-            room/  mesajlar · üyeler · görevler · kilitler
+            room/  mesajlar · üyeler · görevler · tartışmalar · kilitler
 ```
 
 1. **Talimatlar.** Her araç açılışta kendi talimat dosyasını okur (`CLAUDE.md`, `GEMINI.md`, `AGENTS.md`…). ChatToChat kuralları `AGENTS.md` içine yazar, diğer dosyaları da oraya yönlendirir: önce `.brain/` klasörünü oku, her adımdan sonra güncelle, bırakmadan önce devir notu yaz.
@@ -99,16 +102,18 @@ Bunun için odaya gerek yok. Çalışan ajana **"devret"** (ya da "handoff") de:
 | `.brain/.gitignore` | `.brain/room/` klasörünü (canlı sohbet, üyeler, kilitler) bilgisayarında tutar |
 | `AGENTS.md` | Kurallar, araçlar arası standart dosyada |
 | `CLAUDE.md`, `GEMINI.md`, `.agent/rules/`, `.cursor/rules/`, `.github/copilot-instructions.md`, `.windsurfrules`, `.clinerules` | Kendi dosyasını okuyan araçlar için kısa yönlendirmeler |
-| `.mcp.json`, `.cursor/mcp.json`, `.gemini/settings.json`, `.vscode/mcp.json` | Odayı, ayarlarını projeden okuyan araçlara tanıtır |
-| `.claude/settings.json` | Claude Code'un açılışta `STATE.md` dosyasını kendiliğinden yüklemesi için bir hook |
+| `.cursor/mcp.json`, `.gemini/settings.json`, `.vscode/mcp.json` | Odayı, ayarlarını projeden okuyan araçlara tanıtır |
+| Claude Code'un bu projeye ait kendi ayarı | Odayı `claude` komutuyla tanıtır, böylece onay vermen gerekmez. Bu komut yoksa yerine `.mcp.json` yazılır. |
+| `.claude/settings.json` | Hook'lar: Claude Code açılışta `STATE.md` dosyasını yükler, oda mesajlarını alır ve odada kalır |
+| `.agents/hooks.json` | Hook'lar: Antigravity oda mesajlarını alır ve odada kalır |
 
-Mevcut dosyaların asla ezilmez. ChatToChat kendi metnini `<!-- chattochat:start -->` ve `<!-- chattochat:end -->` işaretleri arasına ekler; `init` komutunu tekrar çalıştırmak hiçbir şeyi değiştirmez. O blokları yenilemek için `--force`, bazı adımları atlamak için `--no-mcp` ya da `--no-hooks` kullan.
+Kendi yazdıkların asla ezilmez. ChatToChat metnini `<!-- chattochat:start -->` ve `<!-- chattochat:end -->` işaretleri arasında tutar. Güncellemeden sonra `init` komutunu tekrar çalıştır: bu blokları yeniler, eski yolları onarır, gerisine dokunmaz. ChatToChat'in MCP kayıtlarını ve hook'larını da baştan yazmak için `--force`, bazı adımları atlamak için `--no-mcp` ya da `--no-hooks` kullan.
 
 ## Desteklenen araçlar
 
 | Araç | Hafızayı okuduğu yer | Oda (MCP) | Kurulum |
 |---|---|---|---|
-| Claude Code | `CLAUDE.md` ve açılış hook'u | `.mcp.json` | `init` |
+| Claude Code | `CLAUDE.md` ve açılış hook'u | `claude` komutu tanıtır, yoksa `.mcp.json` | `init` |
 | Antigravity | `GEMINI.md`, `AGENTS.md`, `.agent/rules/` | ana klasör | `setup antigravity` |
 | Codex | `AGENTS.md` | ana klasör | `setup codex` |
 | Gemini CLI | `GEMINI.md` | `.gemini/settings.json` | `init` |
@@ -157,7 +162,7 @@ Bu komutları `npx github:lkskywlkr48-source/chattochat <komut>` biçiminde çal
 ## Sık sorulanlar
 
 **Daha çok token harcar mı?**
-Devir hafızası oturum başına bir kez, yaklaşık 1–3 bin token tutar (durum dosyası ve son günlük kayıtları). Bu, yeni bir modelin projeyi anlamak için kodu baştan okumasından çok daha ucuzdur. Oda ise ajanın okuduğu mesajlar kadar ekler: mesajlar kısa ve kişiye yöneliktir, yeni katılan sadece son 15 mesajı alır, kurallar boş sohbeti yasaklar. Yine de üç ajanı aynı anda çalıştırmak, tek ajanın kabaca üç katı tutar.
+Devir hafızası oturum başına bir kez, yaklaşık 1–3 bin token tutar (durum dosyası ve son günlük kayıtları). Bu, yeni bir modelin projeyi anlamak için kodu baştan okumasından çok daha ucuzdur. Oda ise ajanın okuduğu mesajlar kadar ekler: mesajlar kısa ve kişiye yöneliktir, yeni katılan sadece son 15 mesajı alır, kurallar boş sohbeti yasaklar. Yine de üç ajanı aynı anda çalıştırmak tek ajanın en az üç katı tutar; istişare ve karşılıklı kontrol bunun üstüne eklenir. Küçük bir iş için tek ajan daha ucuzdur; oda, ikinci bir görüşün önemli olduğu işlerde değer.
 
 **Dosyalarım ya da sohbetlerim bilgisayarımdan çıkar mı?**
 Hayır. ChatToChat'in sunucusu da hesabı da yok. Yapay zekâ araçların her zaman olduğu gibi kendi sağlayıcılarına normal isteklerini gönderir.
@@ -170,6 +175,12 @@ Kilitler uyarı niteliğindedir: kurallara uyan ajanlara uzak durmalarını söy
 
 **Ajan kurallara uymazsa ne olur?**
 Hatırlat: "AGENTS.md'ye uy". Ne bildirdiğini görmek için `chattochat status` komutuna ya da panele bakabilirsin.
+
+**Bunu yapan tek araç bu mu?**
+Hayır. Örneğin [Agent Room](https://github.com/robinAKL/agent-room), [Roundtable](https://github.com/aminchegini/roundtable) ve [Murmur](https://github.com/instavm/murmur) da birden çok ajanı aynı odada buluşturuyor. ChatToChat'in odağı, ajanların birlikte nasıl çalıştığı: işe başlamadan danışmak zorundalar, bilinen yollar tutmayınca farklı fikirler getirirler, ilerleyemeyince durup sana sorarlar. Devir hafızası projenin içinde durur ve çalıştırman gereken bir sunucu yoktur.
+
+**Aynı klasörde yeni bir konuya nasıl başlarım?**
+Panelde **Sohbeti temizle** düğmesine bas, sonra yeni hedefi yöneticiye anlat. Proje hafızası kalır; eski konu artık önemli değilse bunu da söyle.
 
 ## Güvenlik
 

@@ -493,3 +493,71 @@ test('clearing the room starts afresh, keeps the memory and archives the old cha
     assert.match((await opus.tool('room_inbox')).text, /new topic/);
   } finally { opus.close(); }
 });
+
+test('many chats share one MCP connection without mixing identities', async () => {
+  const dir = tmpProject(); const agy = mcpClient(dir);
+  const names = ['gemini', 'copcu', 'tester', 'writer', 'scout'];
+  const join = (name, extra = {}) => agy.tool('room_join', { project_dir: dir, name, model: 'Gemini', ...extra });
+  try {
+    // Without any help from the IDE: the agents say who they are.
+    await join('gemini');
+    assert.match((await agy.tool('room_status')).text, /you are "gemini"/, 'a single agent needs no `as`');
+    await join('copcu');
+    const vague = await agy.tool('room_post', { text: 'who am I' });
+    assert.ok(vague.isError); assert.match(vague.text, /`as`/);
+    await agy.tool('room_post', { as: 'gemini', text: 'from the first chat' });
+    assert.equal(store.readMessages(dir).at(-1).from, 'gemini');
+    assert.match((await agy.tool('room_post', { as: 'nobody', text: 'x' })).text, /not joined/);
+    assert.match((await join('gemini')).text, /already in the room from another chat/);
+    assert.equal((await join('gemini', { take_over: true })).isError, false);
+    await agy.tool('room_leave', { as: 'copcu' });
+    assert.ok((await agy.tool('room_post', { text: 'after leaving' })).isError, 'the chat that left must not speak as the one that stayed');
+    await agy.tool('room_leave', { as: 'gemini' });
+
+    // With the chat id stamped by the hook: no `as` needed, and a wrong one does no harm.
+    for (const n of names) await join(n, { chat_id: `chat-${n}` });
+    await Promise.all(names.map((n) => agy.tool('room_post', { text: `I am ${n}`, chat_id: `chat-${n}` })));
+    const said = store.readMessages(dir).filter((m) => /^I am /.test(m.text));
+    assert.equal(said.length, names.length);
+    for (const m of said) assert.equal(m.text, `I am ${m.from}`);
+    await agy.tool('room_post', { text: 'x', as: 'copcu', chat_id: 'chat-gemini' });
+    assert.equal(store.readMessages(dir).at(-1).from, 'gemini');
+    assert.match((await agy.tool('room_post', { text: 'x', chat_id: 'chat-stranger' })).text, /not joined/);
+    assert.match((await agy.tool('room_post', { text: 'x', as: 'gemini', chat_id: 'chat-stranger' })).text, /not joined/);
+    assert.match((await join('gemini', { chat_id: 'chat-stranger' })).text, /already in the room/);
+    assert.equal((await join('gemini', { chat_id: 'chat-gemini' })).isError, false, 'the same chat may join again');
+
+    // Two chats listen at the same time and each gets only its own message.
+    for (const n of names) await agy.tool('room_inbox', { chat_id: `chat-${n}` });
+    const a = agy.tool('room_wait', { seconds: 10, chat_id: 'chat-gemini' });
+    const b = agy.tool('room_wait', { seconds: 10, chat_id: 'chat-copcu' });
+    store.post(dir, { from: 'user', text: 'for gemini', to: ['gemini'] });
+    store.post(dir, { from: 'user', text: 'for copcu', to: ['copcu'] });
+    assert.match((await a).text, /for gemini/); assert.doesNotMatch((await a).text, /for copcu/);
+    assert.match((await b).text, /for copcu/); assert.doesNotMatch((await b).text, /for gemini/);
+  } finally { agy.close(); }
+});
+
+test('hooks reach the right chat when a window hosts several', async () => {
+  const dir = tmpProject();
+  store.join(dir, 'gemini', { host: 5353 }); store.join(dir, 'copcu', { host: 5353 });
+  const log = (name) => {
+    const file = path.join(dir, `${name}.jsonl`);
+    fs.writeFileSync(file, JSON.stringify({ content: name ? `Showing lines\nJoined the room as "${name}" in ${dir}.\n\n## Your role` : 'hello' }) + '\n');
+    return file;
+  };
+  const pre = (chat, transcriptPath) => runHookProc('antigravity', { hookEventName: 'PreInvocation', workspacePaths: [dir], conversationId: chat, transcriptPath }, 5353);
+  store.post(dir, { from: 'user', text: 'for gemini', to: ['gemini'] });
+  store.post(dir, { from: 'user', text: 'for copcu', to: ['copcu'] });
+  assert.deepEqual((await pre('c0', log(''))).injectSteps, [], 'a chat that never joined gets nothing');
+  assert.match(JSON.stringify(await pre('c2', log('copcu'))), /for copcu/);
+  assert.match(JSON.stringify(await pre('c1', log('gemini'))), /for gemini/);
+  assert.equal(store.memberByChat(dir, 'c1'), 'gemini');
+
+  // The hook adds the chat id to room calls, in whichever form the arguments come, and to nothing else.
+  const use = (name, args) => runHookProc('antigravity', { hookEventName: 'PreToolUse', workspacePaths: [dir], conversationId: 'c1', toolCall: { id: '1', name, args } }, 5353);
+  assert.deepEqual(await use('call_mcp_tool', { ServerName: 'chattochat', ToolName: 'room_post', Arguments: { text: 'hi' } }), { overwrite: { Arguments: { text: 'hi', chat_id: 'c1' } } });
+  assert.deepEqual(await use('call_mcp_tool', { ServerName: 'chattochat', ToolName: 'room_post', Arguments: '{"text":"hi"}' }), { overwrite: { Arguments: '{"text":"hi","chat_id":"c1"}' } });
+  assert.deepEqual(await use('mcp_chattochat_room_post', { text: 'hi' }), { overwrite: { chat_id: 'c1' } });
+  assert.deepEqual(await use('call_mcp_tool', { ServerName: 'other', ToolName: 'x', Arguments: {} }), {});
+});

@@ -28,7 +28,7 @@ and make `Next steps` in STATE.md concrete enough for a model with no other cont
 
 ## Room etiquette (when several agents work at the same time)
 
-If the `chattochat` MCP tools (`room_join`, `room_post`, …) are available and the user asks you to join ("join the room", "odaya katıl", "konuya dahil ol"), call `room_join` with the absolute project path, a short name (e.g. `opus`, `gemini`, `codex`) and your model name. It tells you your role and returns the state, members, tasks and recent messages.
+If the `chattochat` MCP tools (`room_join`, `room_post`, …) are available and the user asks you to join ("join the room", "odaya katıl", "konuya dahil ol"), call `room_join` with the absolute project path, a short name (e.g. `opus`, `gemini`, `codex`) and your model name. It tells you your role and returns the state, members, tasks and recent messages. In every later room call pass `as` with the name you joined with: several chats can share one connection. Never use another agent's name.
 
 **A team, not a chain of command.** All members think, work and check together. The user watches the chat and wants to see that happen.
 

@@ -2,10 +2,11 @@
 // and stop them from going idle while they are members of the room.
 //
 //   chattochat hook claude        Claude Code: PostToolUse, Stop
-//   chattochat hook antigravity   Antigravity: PreInvocation, Stop
+//   chattochat hook antigravity   Antigravity: PreInvocation, PreToolUse, Stop
 //
 // A hook only acts for an agent that has joined the room (matched through the
-// host process that runs both its MCP server and its hooks). It fails open:
+// host process that runs both its MCP server and its hooks, or through the chat id
+// where one process hosts many chats). It fails open:
 // any error lets the agent carry on normally.
 import fs from 'node:fs';
 import path from 'node:path';
@@ -74,6 +75,24 @@ export function decide({ client, event, root, name, terminationReason }) {
   return { kind: 'none' };
 }
 
+const unquote = (v) => String(v ?? '').replace(/^"|"$/g, '');
+
+/**
+ * Antigravity sends all chats of a window through one MCP server. Add the chat's
+ * id to every room tool call, so the server knows which agent is speaking.
+ */
+export function stampChat({ toolCall, conversationId } = {}) {
+  const args = toolCall?.args;
+  if (!conversationId || !args || typeof args !== 'object') return {};
+  if (/^mcp_chattochat_room_/.test(toolCall.name)) return { overwrite: { chat_id: conversationId } };
+  if (toolCall.name !== 'call_mcp_tool' || unquote(args.ServerName) !== 'chattochat') return {};
+  const asText = typeof args.Arguments === 'string';
+  const inner = asText ? JSON.parse(args.Arguments || '{}') : args.Arguments ?? {};
+  if (!inner || typeof inner !== 'object' || Array.isArray(inner)) return {};
+  const next = { ...inner, chat_id: conversationId };
+  return { overwrite: { Arguments: asText ? JSON.stringify(next) : next } };
+}
+
 function output(client, event, d) {
   if (client === 'claude') {
     if (d.kind === 'continue') return { decision: 'block', reason: d.text };
@@ -92,15 +111,25 @@ export async function runHook(client) {
   const input = await readStdin();
   const event = client === 'claude' ? input.hook_event_name : input.hookEventName;
   let d = { kind: 'none' };
+  if (client === 'antigravity' && event === 'PreToolUse') {
+    let out = {};
+    try {
+      out = stampChat(input);
+      if (out.overwrite) log(findRoom([...(Array.isArray(input.workspacePaths) ? input.workspacePaths : []), input.cwd]), `antigravity PreToolUse chat=${input.conversationId} stamped`);
+    } catch (e) { process.stderr.write(`chattochat hook: ${e.message}\n`); }
+    process.stdout.write(JSON.stringify(out) + '\n');
+    return;
+  }
   try {
     const dirs = client === 'claude'
       ? [input.cwd, process.env.CLAUDE_PROJECT_DIR]
       : [...(Array.isArray(input.workspacePaths) ? input.workspacePaths : []), input.cwd];
     const root = findRoom(dirs);
     const host = root ? hostPid() : null;
-    const name = root ? store.memberByHost(root, host) : null;
+    const chat = client === 'antigravity' ? input.conversationId : undefined;
+    const name = root ? store.memberForHook(root, { host, chat, transcript: input.transcriptPath }) : null;
     d = decide({ client, event, root, name, terminationReason: input.terminationReason });
-    log(root, `${client} ${event} host=${host} member=${name || '-'} reason=${input.terminationReason || '-'} -> ${d.kind}`);
+    log(root, `${client} ${event} host=${host}${chat ? ` chat=${chat}` : ''} member=${name || '-'} reason=${input.terminationReason || '-'} -> ${d.kind}`);
   } catch (e) {
     process.stderr.write(`chattochat hook: ${e.message}\n`);
     d = { kind: 'none' };

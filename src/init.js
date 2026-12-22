@@ -165,11 +165,16 @@ function addAntigravityHooks(root, force) {
   const file = path.join(root, '.agents', 'hooks.json');
   let data;
   try { data = readJsonFile(file); } catch (e) { return warn(e.message); }
-  if (data.chattochat && !force && !isStale(JSON.stringify(data.chattochat))) return skip('.agents/hooks.json already set up');
   const live = serverCommand().portable === false;
+  const complete = data.chattochat && (!live || data.chattochat.PreToolUse);
+  if (complete && !force && !isStale(JSON.stringify(data.chattochat))) return skip('.agents/hooks.json already set up');
   data.chattochat = {
     Stop: [{ type: 'command', command: hookCommand('antigravity'), timeout: 30 }],
-    ...(live ? { PreInvocation: [{ type: 'command', command: hookCommand('antigravity'), timeout: 10 }] } : {}),
+    ...(live ? {
+      PreInvocation: [{ type: 'command', command: hookCommand('antigravity'), timeout: 10 }],
+      // Tells the room which chat of the window is speaking.
+      PreToolUse: [{ matcher: 'call_mcp_tool|mcp_chattochat_.*', hooks: [{ type: 'command', command: hookCommand('antigravity'), timeout: 10 }] }],
+    } : {}),
   };
   fs.mkdirSync(path.dirname(file), { recursive: true });
   fs.writeFileSync(file, JSON.stringify(data, null, 2) + '\n');

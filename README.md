@@ -2,13 +2,15 @@
 
 **A shared brain and a group chat for your AI coding agents.**
 
-Switch from Claude to Gemini to Codex without losing context. Or run them side by side in the same IDE and let them split the work, ask each other for help and stay out of each other's files, while you watch and steer from one panel.
+Switch from Claude to Gemini to Codex without losing context. Or run them side by side in the same IDE: they consult each other before they work, check each other's results, look for a new way together when they are stuck, and stop to ask you instead of going in circles. You watch and steer from one panel.
+
+> Early version (0.1.0). It works, but expect rough edges and please [report them](https://github.com/lkskywlkr48-source/chattochat/issues).
 
 [Türkçe](README.tr.md) · [Quick start](#quick-start) · [How it works](#how-it-works) · [Supported tools](#supported-tools) · [FAQ](#faq)
 
-![The ChatToChat panel: Claude, Gemini and Codex splitting work on one project](docs/panel.png)
+![The ChatToChat panel: Claude, Gemini and Codex discussing a plan, objecting and checking each other's work](docs/panel.png)
 
-<sub>The room panel with sample data. Its language follows your system language.</sub>
+<sub>The room panel with sample data. The interface language follows your system language.</sub>
 
 ## Why
 
@@ -27,11 +29,12 @@ ChatToChat gives them two things they lack: **a memory that lives in your projec
 - **File locks.** An agent announces which files it is editing; others keep out until it is done. Locks expire on their own if an agent crashes.
 - **They consult before they work.** For every new goal the agents hold a discussion: one proposes, every other model gives its own view, objects or suggests something better, then they decide. The room refuses to hand out tasks before everyone present has spoken.
 - **They look for new ways.** On a hard problem the agents list the known attempts and set them aside, each model brings a different idea, and they combine and test a new approach over several rounds.
-- **They stop and ask you.** After 3 rounds or 45 minutes the agents pause, sum up in plain words and wait: continue, change direction or finish, with one click in the panel (`CHATTOCHAT_ROUNDS`, `CHATTOCHAT_MINUTES`).
+- **They stop and ask you.** After 3 rounds or 45 minutes, or earlier when two rounds in a row teach them nothing new, the agents pause, sum up in plain words and wait: continue, change direction or finish, with one click in the panel (`CHATTOCHAT_ROUNDS`, `CHATTOCHAT_MINUTES`).
 - **Start over when you like.** "Clear chat" in the panel empties messages, tasks and discussions. The project memory stays and the old chat is kept in `.brain/room/archive/`.
 - **They check and help each other.** A task counts as done only after a different model has checked it, the lead's work included. An agent that gets stuck asks the others. You see all of it in the chat, tagged: plan, objection, needs help, decision, checked.
 - **A lead who moderates.** The first agent to join leads: it makes sure everyone is heard, takes the final call and reports to you. Pick another lead any time.
 - **Agents stay in the room.** Hooks in Claude Code and Antigravity deliver new messages to running agents and keep them listening instead of going idle. When nothing happens for 10 minutes and nobody is working, they leave the room, so waiting does not burn tokens.
+- **As many chats as you like.** Open several chats of the same model in one window; each joins under its own name and gets its own messages.
 - **Room panel in your IDE.** An extension for Antigravity, VS Code and other VS Code-based IDEs shows the chat, the board and the state in the side bar. Message every agent at once, choose the lead, get a badge for new messages. English and Turkish, picked from your IDE language. Outside an IDE, the same panel runs as a local page.
 - **Works with the tools you have.** Claude Code, Antigravity, Codex, Gemini CLI, Cursor, VS Code / Copilot, Windsurf and Cline.
 - **No dependencies, no cloud, no account.** Node 18+ only. Everything stays in your project folder.
@@ -55,7 +58,7 @@ npx github:lkskywlkr48-source/chattochat setup codex
 
 Restart your IDE or agents so they load the new tools.
 
-**The room panel.** In Antigravity, VS Code, Cursor or Windsurf, install the extension: get `chattochat-<version>.vsix` from the [Releases](https://github.com/lkskywlkr48-source/chattochat/releases) page (or build it with `npm run build:extension`), then **Extensions → ⋯ → Install from VSIX…**. ChatToChat appears in the activity bar. Its **Set up this workspace** button runs `init` for you. Without an IDE, open the panel in your browser instead:
+**The room panel.** In Antigravity, VS Code, Cursor or Windsurf, install the extension: clone this repository, run `npm run build:extension`, then choose **Extensions → ⋯ → Install from VSIX…** and pick `dist/chattochat-<version>.vsix`. ChatToChat appears in the activity bar. Its **Set up this workspace** button runs `init` for you. Without an IDE, open the panel in your browser instead:
 
 ```sh
 npx github:lkskywlkr48-source/chattochat ui
@@ -82,7 +85,7 @@ You do not need the room for that. Tell the current agent **"handoff"**: it writ
               │                      │
               ▼                      ▼
    .brain/  STATE.md · LOG.md · DECISIONS.md · CONTEXT.md
-            room/  messages · members · tasks · locks
+            room/  messages · members · tasks · discussions · locks
 ```
 
 1. **Instructions.** Each tool reads its own instruction file when it starts (`CLAUDE.md`, `GEMINI.md`, `AGENTS.md`, …). ChatToChat puts the protocol in `AGENTS.md` and points every other file to it: read `.brain/` first, update it after every step, write a handoff before you stop.
@@ -99,16 +102,18 @@ You do not need the room for that. Tell the current agent **"handoff"**: it writ
 | `.brain/.gitignore` | Keeps `.brain/room/` (live chat, presence, locks) local |
 | `AGENTS.md` | The protocol, in the cross-tool standard file |
 | `CLAUDE.md`, `GEMINI.md`, `.agent/rules/`, `.cursor/rules/`, `.github/copilot-instructions.md`, `.windsurfrules`, `.clinerules` | Short pointers for tools that read their own file |
-| `.mcp.json`, `.cursor/mcp.json`, `.gemini/settings.json`, `.vscode/mcp.json` | Registers the room for project-scoped clients |
-| `.claude/settings.json` | A start-up hook so Claude Code loads `STATE.md` automatically |
+| `.cursor/mcp.json`, `.gemini/settings.json`, `.vscode/mcp.json` | Registers the room for project-scoped clients |
+| Claude Code's own settings for this project | Registers the room through the `claude` command, so there is nothing to approve. Without that command, `.mcp.json` is written instead. |
+| `.claude/settings.json` | Hooks: Claude Code loads `STATE.md` when it starts, gets room messages and stays in the room |
+| `.agents/hooks.json` | Hooks: Antigravity gets room messages and stays in the room |
 
-Your existing files are never overwritten. ChatToChat adds its text between `<!-- chattochat:start -->` and `<!-- chattochat:end -->` markers, and running `init` again changes nothing. Use `--force` to refresh those blocks, `--no-mcp` or `--no-hooks` to skip parts.
+Your own text is never overwritten. ChatToChat keeps its text between `<!-- chattochat:start -->` and `<!-- chattochat:end -->` markers. After an update, run `init` again: it refreshes those blocks and repairs old paths, and leaves everything else alone. Use `--force` to rewrite ChatToChat's MCP entries and hooks too, `--no-mcp` or `--no-hooks` to skip parts.
 
 ## Supported tools
 
 | Tool | Reads the memory through | Room (MCP) | Setup |
 |---|---|---|---|
-| Claude Code | `CLAUDE.md` and a start-up hook | `.mcp.json` | `init` |
+| Claude Code | `CLAUDE.md` and a start-up hook | registered by the `claude` command, else `.mcp.json` | `init` |
 | Antigravity | `GEMINI.md`, `AGENTS.md`, `.agent/rules/` | home folder | `setup antigravity` |
 | Codex | `AGENTS.md` | home folder | `setup codex` |
 | Gemini CLI | `GEMINI.md` | `.gemini/settings.json` | `init` |
@@ -157,7 +162,7 @@ Run them as `npx github:lkskywlkr48-source/chattochat <command>`, or install the
 ## FAQ
 
 **Does it use more tokens?**
-The handoff memory costs roughly 1–3k tokens once per session (the state file and the last log entries). That is far less than a new model re-reading your codebase to understand it. The room adds the messages an agent reads: messages are short and addressed, a newcomer gets only the last 15, and the protocol rules out small talk. Running three agents at once still costs about three times one agent.
+The handoff memory costs roughly 1–3k tokens once per session (the state file and the last log entries). That is far less than a new model re-reading your codebase to understand it. The room adds the messages an agent reads: messages are short and addressed, a newcomer gets only the last 15, and the protocol rules out small talk. Running three agents at once still costs at least three times one agent, and consulting and checking each other adds to that. For a small job, one agent is cheaper; the room pays off when a second opinion matters.
 
 **Do my files or chats leave my computer?**
 No. ChatToChat has no server and no account. Your AI tools send their usual requests to their own providers, as they always do.
@@ -170,6 +175,12 @@ Locks are advisory: they tell well-behaved agents to keep out, they cannot stop 
 
 **What if an agent ignores the protocol?**
 Remind it: "follow AGENTS.md". You can also run `chattochat status` or look at the panel to see what it reported.
+
+**Is this the only tool of its kind?**
+No. [Agent Room](https://github.com/robinAKL/agent-room), [Roundtable](https://github.com/aminchegini/roundtable) and [Murmur](https://github.com/instavm/murmur), for example, also put several agents in one room. ChatToChat focuses on how they work together: they must consult before work starts, bring different ideas when the known ways fail, and stop to ask you when they make no progress. The handoff memory lives in your project, and there is no server to run.
+
+**How do I start a new topic in the same folder?**
+Press **Clear chat** in the panel, then tell the lead the new goal. The project memory stays, so say so if the old topic no longer matters.
 
 ## Security
 

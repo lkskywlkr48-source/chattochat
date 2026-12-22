@@ -19,6 +19,7 @@ First version.
 - Checkpoints (`room_checkpoint`, `room_resume`): after 3 rounds or 45 minutes no new round can start until the user chooses to continue, change direction or finish. Two rounds without anything new end a run early.
 - "Clear chat" button in the panel: empties messages, tasks and discussions after a confirmation, archives them in `.brain/room/archive/` and leaves the project memory alone.
 - Peer review (`room_review`): an agent's finished task waits until another member approves it.
+- Any number of chats per IDE window: chats that share one MCP connection (Antigravity) keep separate identities, messages and hooks, and a name in use cannot be taken by another chat.
 - The chat shows these steps with tags, in English and Turkish.
 - Running `init` again updates the ChatToChat block in instruction files and keeps everything else.
 - Lead and members: the first agent to join leads the room, moderates and reports to the user; the user can change the lead (`room_set_lead`, `chattochat lead`, the panel).
