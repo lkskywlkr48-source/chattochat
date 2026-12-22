@@ -8,6 +8,7 @@ import readline from 'node:readline';
 import * as store from './store.js';
 import { VERSION } from './version.js';
 import { hostPid } from './host.js';
+import { ask, available } from './advisor.js';
 
 const SUPPORTED = ['2025-06-18', '2025-03-26', '2024-11-05'];
 const sessions = []; // agents that joined through this process: { root, name, chat }
@@ -16,146 +17,58 @@ let client = '';     // name of the MCP client
 
 const str = (description) => ({ type: 'string', description });
 
-const TOOLS = [
-  {
-    name: 'room_join',
-    description: 'Join the shared room for this project. Call this first when the user says to join, take part, "odaya katıl" or "konuya dahil ol". Returns the project state, who is here, open tasks, file locks and recent messages, so you can continue where others left off.',
-    inputSchema: { type: 'object', properties: {
-      project_dir: str('Absolute path of the project folder you are working in (your workspace root).'),
-      name: str('Short unique handle others will @mention, e.g. "opus", "gemini", "codex".'),
-      model: str('Your model name, e.g. "claude-opus-5-5" or "gemini-3-pro".'),
-      tool: str('The IDE or tool you run in, e.g. "Claude Code", "Antigravity", "Codex".'),
-      role: str('Optional: what you will focus on.'),
-      take_over: { type: 'boolean', description: 'Only after "already in the room": true if you are that same chat, or the user says the other chat is closed.' },
-    }, required: ['project_dir', 'name', 'model'] },
-  },
-  {
-    name: 'room_post',
-    description: 'Send a message to the room. Start the text with @name (or set `to`) to send it only to them; otherwise everyone gets it, and an @name in the middle just highlights the name. Use it to ask for help when stuck, to hand over work, or to report progress that affects others. Keep it short and concrete (paths, commands, errors). Do not post pure acknowledgements.',
-    inputSchema: { type: 'object', properties: {
-      text: str('The message.'),
-      to: { type: 'array', items: { type: 'string' }, description: 'Optional recipients, e.g. ["gemini"]. Omit for everyone. Use "user" for the human.' },
-      thread: str('Optional topic label to group related messages.'),
-    }, required: ['text'] },
-  },
-  {
-    name: 'room_inbox',
-    description: 'Read new messages addressed to you or to everyone since you last checked. Check it after each meaningful step.',
-    inputSchema: { type: 'object', properties: {} },
-  },
-  {
-    name: 'room_wait',
-    description: 'Listen for new messages for you; returns as soon as one arrives, or after the timeout. While you are in the room, call it whenever you have nothing else to do, so others and the user can reach you. If this call times out in your tool, use fewer seconds.',
-    inputSchema: { type: 'object', properties: {
-      seconds: { type: 'number', description: 'How long to wait, 5-240. Default 180.' },
-    } },
-  },
-  {
-    name: 'room_status',
-    description: 'Cheap overview: members and whether they are active, tasks, file locks, and your unread count.',
-    inputSchema: { type: 'object', properties: {} },
-  },
-  {
-    name: 'room_discuss',
-    description: 'Consult the other members before you act. Required before tasks can be added (kind "plan"). Use "help" as soon as you are stuck and "idea" when a choice matters. Everyone sees it and answers with room_view. Afterwards call room_wait to hear them.',
-    inputSchema: { type: 'object', properties: {
-      kind: { type: 'string', enum: ['plan', 'idea', 'help', 'invent'], description: 'plan: how to reach a goal; idea: a choice or open question; help: you are stuck; invent: a hard or unsolved problem where the known ways are not enough and the team develops a new one.' },
-      topic: str('The goal, question or problem. For a goal from the user, repeat what the user asked. For help: what you tried and the exact error or result.'),
-      view: str('Your own idea and its weak points, so the others have something to challenge.'),
-      known: str('Only for "invent", required there: the known approaches and where exactly each one breaks. These are off the table as the main idea.'),
-      done_when: str('Required for "plan" and "invent": which result means success, and which result means you drop this way.'),
-      learned: str('Required for every "plan" or "invent" after the first of a run: what the last round taught you.'),
-      progress: { type: 'boolean', description: 'With `learned`: true only if the last round really taught you something new. Be honest; circling wastes the user\'s money.' },
-    }, required: ['kind', 'topic', 'view'] },
-  },
-  {
-    name: 'room_checkpoint',
-    description: 'Lead only: pause the room and let the user decide whether to go on. Required after a few rounds or a long run; also use it earlier when the work goes in circles or needs a choice only the user can make.',
-    inputSchema: { type: 'object', properties: {
-      summary: str('At most 10 short lines for a non-technical reader, in the user\'s language: what was tried, what you learned, what turned out wrong, what is still open, and whether going on is worth it and why.'),
-    }, required: ['summary'] },
-  },
-  {
-    name: 'room_resume',
-    description: 'Pass on the answer the user gave you directly (in your own window or a chat message) while the room is paused or finishing. Never decide this yourself.',
-    inputSchema: { type: 'object', properties: {
-      choice: { type: 'string', enum: ['continue', 'redirect', 'finish'] },
-      user_said: str('The exact words of the user.'),
-    }, required: ['choice', 'user_said'] },
-  },
-  {
-    name: 'room_view',
-    description: 'Give your view in an open discussion. Think it through yourself first (read the files, try it). Say what is wrong or missing, or propose something better; a bare agreement is refused.',
-    inputSchema: { type: 'object', properties: {
-      id: { type: 'number', description: 'Discussion number.' },
-      stance: { type: 'string', enum: ['agree', 'disagree', 'alternative'] },
-      view: str('Your reasons, risks you see, your proposal, and what part you would take.'),
-    }, required: ['id', 'stance', 'view'] },
-  },
-  {
-    name: 'room_decide',
-    description: 'Close a discussion you opened (or that you lead) with the decision. Only possible after every present member gave a view. If somebody disagrees, talk it through with room_post first.',
-    inputSchema: { type: 'object', properties: {
-      id: { type: 'number', description: 'Discussion number.' },
-      decision: str('What you will do, which points you took from whom, and why other points were not taken.'),
-    }, required: ['id', 'decision'] },
-  },
-  {
-    name: 'room_review',
-    description: "Check another member's finished task. Really check it: read the result, run it, look for mistakes. You cannot review your own work.",
-    inputSchema: { type: 'object', properties: {
-      id: { type: 'number', description: 'Task number.' },
-      verdict: { type: 'string', enum: ['approve', 'changes'] },
-      comment: str('What you checked, how, what you found, and what could be better.'),
-    }, required: ['id', 'verdict', 'comment'] },
-  },
-  {
-    name: 'room_set_lead',
-    description: 'Make a member the room lead (moderates, takes the final call, reports to the user). Only call this when the user asks for it, e.g. "you are the lead" / "sen yönetici ol".',
-    inputSchema: { type: 'object', properties: { name: str('Member to lead; omit to make yourself the lead.') } },
-  },
-  {
-    name: 'room_task_add',
-    description: 'Add a task that came out of a decided discussion. Give yourself and the others a fair share. State the goal, the files involved and how to check it is done.',
-    inputSchema: { type: 'object', properties: {
-      title: str('Short task title.'), details: str('What "done" means, relevant files.'), assignee: str('Optional member name.'),
-      discussion: { type: 'number', description: 'The decided discussion this task comes from. Required when others are in the room.' },
-    }, required: ['title'] },
-  },
-  {
-    name: 'room_task_claim',
-    description: 'Claim an open task so nobody else works on it.',
-    inputSchema: { type: 'object', properties: { id: { type: 'number' } }, required: ['id'] },
-  },
-  {
-    name: 'room_task_update',
-    description: 'Change a task status (open, claimed, done, blocked) and/or add a note. "done" hands it to the others for review; it is finished when one of them approves. "blocked" asks the others for help, so say what you tried. "open" releases it.',
-    inputSchema: { type: 'object', properties: {
-      id: { type: 'number' }, status: { type: 'string', enum: ['open', 'claimed', 'done', 'blocked'] }, note: str('Optional short note.'),
-    }, required: ['id'] },
-  },
-  {
-    name: 'room_lock',
-    description: 'Announce that you are editing files or folders so others keep out. Advisory; expires automatically. Lock before editing files others may touch.',
-    inputSchema: { type: 'object', properties: {
-      paths: { type: 'array', items: { type: 'string' }, description: 'Project-relative paths or folders.' },
-      minutes: { type: 'number', description: '1-240, default 30.' },
-    }, required: ['paths'] },
-  },
-  {
-    name: 'room_unlock',
-    description: 'Release your file locks. Omit paths to release all of yours.',
-    inputSchema: { type: 'object', properties: { paths: { type: 'array', items: { type: 'string' } } } },
-  },
-  {
-    name: 'room_leave',
-    description: 'Leave the room and release your locks. Before leaving, update .brain/STATE.md and append to .brain/LOG.md.',
-    inputSchema: { type: 'object', properties: {} },
-  },
-];
+const num = (description) => ({ type: 'number', description });
+const pick = (values, description) => ({ type: 'string', enum: values, description });
+const tool = (name, description, properties = {}, required = []) => ({ name, description, inputSchema: { type: 'object', properties, required } });
 
-for (const t of TOOLS) {
-  if (t.name !== 'room_join') t.inputSchema.properties.as = str('Your own name in the room, the one you joined with. Always pass it: several chats may share this connection.');
+// Every agent reads this list on every turn: keep it small.
+const TOOLS = [
+  tool('room_join', 'Join the project\'s shared room. Call first when the user says "join the room", "odaya katıl" or "konuya dahil ol". Returns state, members, tasks and recent messages.', {
+    project_dir: str('Absolute path of your workspace.'), name: str('Short unique handle, e.g. "opus", "gemini".'), model: str('Your model name.'),
+    tool: str('Your IDE or tool.'), take_over: { type: 'boolean', description: 'Only after "already in the room".' },
+  }, ['project_dir', 'name', 'model']),
+  tool('room_post', 'Send a message. "@name" at the start (or `to`) sends it only to them; "user" is the human.', {
+    text: str('The message.'), to: { type: 'array', items: { type: 'string' } },
+  }, ['text']),
+  tool('room_wait', 'Get your new messages, waiting for one if there is none. Call it whenever you have nothing else to do.', { seconds: num('5-240, default 180. 0 = do not wait.') }),
+  tool('room_discuss', 'Decide the way together. "open" before any new work (kind plan), when stuck (help), for a choice (idea), or when the known ways are exhausted (invent). Others "view". The lead "decide"s after weighing every view.', {
+    action: pick(['open', 'view', 'decide'], 'Default open.'), kind: pick(['plan', 'idea', 'help', 'invent'], 'open'),
+    topic: str('open: the goal or problem.'), view: str('open: your idea and its weak points. view: your opinion with reasons.'),
+    known: str('invent: what was tried and where it breaks.'), done_when: str('plan/invent: what counts as success or failure.'),
+    learned: str('plan/invent after the first round: what the last one taught.'), progress: { type: 'boolean', description: 'with learned: was it really new?' },
+    id: num('view/decide: discussion number.'), stance: pick(['agree', 'disagree', 'alternative'], 'view'),
+    decision: str('decide: the way chosen, whose points you took, and why not the others.'),
+  }),
+  tool('room_task', 'Task board. add (from a decided discussion), claim, update, review (check another\'s finished work by really testing it).', {
+    action: pick(['add', 'claim', 'update', 'review'], 'What to do.'), id: num('claim/update/review'), title: str('add'), details: str('add: what done means.'),
+    assignee: str('add'), discussion: num('add: decided discussion.'), status: pick(['open', 'claimed', 'done', 'blocked'], 'update'), note: str('update'),
+    verdict: pick(['approve', 'changes'], 'review'), comment: str('review: what you checked and found.'),
+  }, ['action']),
+  tool('room_ask', 'Call in another model once, read-only, when you want an opinion or a check and it is not in the room. Cheaper than a member. The answer arrives as a message: room_wait for it.', {
+    who: pick(['gemini', 'claude', 'codex'], 'Which model.'), question: str('What you want to know, with file paths.'), discussion: num('Add its view to this discussion.'),
+    task: num('Let it check this finished task.'), critic: { type: 'boolean', description: 'Make it argue against.' },
+  }, ['who']),
+  tool('room_lock', 'Lock files before editing shared ones (and "cpu" before a heavy computation); release: true when done.', {
+    paths: { type: 'array', items: { type: 'string' } }, minutes: num('default 30'), release: { type: 'boolean' },
+  }),
+  tool('room_status', 'Members, lead, tasks and locks. set_lead only when the user asks for it.', { set_lead: str('Member to lead.') }),
+  tool('room_checkpoint', 'Lead: pause and let the user decide (action pause). If the user answered you directly, pass it on (action resume).', {
+    action: pick(['pause', 'resume'], 'Default pause.'), summary: str('pause: at most 10 plain lines in the user\'s language: tried, learned, wrong, open, worth going on?'),
+    choice: pick(['continue', 'redirect', 'finish'], 'resume'), user_said: str('resume: the user\'s exact words.'),
+  }),
+  tool('room_leave', 'Leave the room and release your locks. Update .brain/STATE.md and LOG.md first.'),
+];
+for (const t of TOOLS) if (t.name !== 'room_join') t.inputSchema.properties.as = str('Your room name.');
+
+/** One listed tool covers several handlers. */
+function route(name, a) {
+  if (name === 'room_discuss' && (a.action === 'view' || a.action === 'decide')) return `room_${a.action}`;
+  if (name === 'room_task') return { add: 'room_task_add', claim: 'room_task_claim', update: 'room_task_update', review: 'room_review' }[a.action];
+  if (name === 'room_checkpoint' && a.action === 'resume') return 'room_resume';
+  if (name === 'room_lock' && a.release) return 'room_unlock';
+  if (name === 'room_status' && a.set_lead) return 'room_set_lead';
+  if (name === 'room_wait' && a.seconds === 0) return 'room_inbox';
+  return name;
 }
 
 // ---------- helpers ----------
@@ -223,27 +136,21 @@ function fmtMembers(members, lead) {
   return members.map((m) => `- ${m.name}${m.name === lead ? ' [LEAD]' : ''}${m.model ? ` (${m.model}${m.tool ? ', ' + m.tool : ''})` : ''}: ${m.status === 'left' ? 'left' : m.active ? (m.activity || 'active') : 'away'}${m.role ? ` · ${m.role}` : ''}`).join('\n');
 }
 
-const TEAM = 'This room is a team of equals that thinks together. The user watches the chat and wants to see you consult, challenge and help each other, not one agent handing out orders.\n'
-  + '- New goal or question from the user: before doing any work, open room_discuss (kind "plan") with the goal and your own idea. Everyone answers with room_view; then room_decide.\n'
-  + '- Give your honest, independent view: look at the files or the problem yourself, name a weakness or a better option. Agree only with a reason.\n'
-  + '- Everybody does real work, and everybody checks the work of others. A task is finished only after another member approved it with room_review.\n'
-  + '- Hard or unsolved problem: do not just repeat what everyone has already tried and report that it is unsolved. Open room_discuss with kind "invent" (it replaces the plan discussion): list the known ways and where they break, then everyone brings a different idea of their own, for example from another field, a changed representation, or the weakest assumption. Combine the best parts into one new approach and really test it, including a test that could prove it wrong. If it fails, say exactly where it broke and use that for the next round. Use the rounds you have before you call it unsolved, and never claim a solution or novelty you have not verified.\n'
-  + `- Work is limited to ${store.MAX_ROUNDS} rounds or ${Math.round(store.MAX_RUN_MS / 60_000)} minutes at a time. Then the lead calls room_checkpoint and everybody waits for the user's decision.\n`
-  + '- Be gentle with the user\'s computer: one heavy computation at a time in the whole room. Take room_lock on "cpu" first (3 minutes), wait if somebody holds it, use one core, stop after 2 minutes (e.g. a timeout), then unlock.\n'
-  + '- Stuck, unsure, a surprising result, or a choice that matters: ask the others at once with room_discuss (kind "help" or "idea"). Do not struggle alone and do not guess.\n'
-  + '- Talk while you work: share findings and doubts with room_post, in the language the user writes in.\n';
+const TEAM = 'A team that thinks together, and the user watches.\n'
+  + '- Before any new work, decide the way together: room_discuss (open, kind plan). Everyone gives an honest view with reasons; agreeing is fine when you say why. The lead weighs all views and decides.\n'
+  + '- Cross-check: a task is done only after another model has really checked it.\n'
+  + '- Known ways not working? You may look for a new one (kind invent). Only then; do not invent novelty for its own sake, and never claim what you have not verified.\n'
+  + '- Stuck or unsure: ask at once. Keep messages short and concrete, in the user\'s language.\n'
+  + `- After ${store.MAX_ROUNDS} rounds or ${Math.round(store.MAX_RUN_MS / 60_000)} minutes the lead calls room_checkpoint and everyone waits for the user.\n`
+  + '- One heavy computation at a time: lock "cpu", one core, 2 minutes at most.\n';
 
 function roleText(name, lead) {
-  if (lead === name) {
-    return `You are the LEAD of this room: the moderator, not the boss.\n${TEAM}`
-      + '- As lead you make sure everyone is heard, take the final call when views differ (say whose points you took and why you rejected others), and report to the user. Your own work is reviewed by the others too.\n'
-      + '- Never tell a member to just wait. If somebody has no task, ask for their opinion or a second look.\n'
-      + '- In the final report say what each member contributed, where you disagreed and what is still unsolved.\n'
-      + '- If you are alone in the room, start working and bring members in when they join.';
-  }
-  return `${lead ? `"${lead}" leads this room (moderates and reports to the user).` : 'Nobody leads this room yet.'} You are a member with an equal say.\n${TEAM}`
-    + '- Do not wait for orders: propose ideas, object when you see a problem, offer help to whoever is stuck, review finished work.\n'
-    + '- When you truly have nothing to add, call room_wait and listen.';
+  const helpers = available();
+  const ask = helpers.length ? `- A model you need is not in the room? Call it with room_ask (${helpers.join(', ')}) for a view or a check. If you are alone, do this instead of skipping discussion and review.\n` : '';
+  const role = lead === name
+    ? 'You are the LEAD: hear everyone, take the final decision, say whose points you took, report to the user. Your work is checked too.'
+    : `${lead ? `"${lead}" leads and decides.` : 'Nobody leads yet.'} Give your own opinion, object when you see a problem, check others' work; with nothing to do, call room_wait.`;
+  return `${role}\n${TEAM}${ask}`;
 }
 
 function fmtLocks(locks) {
@@ -257,7 +164,7 @@ function fmtMessages(msgs) {
 
 function unreadNote(s) {
   const n = store.unreadCount(s.root, s.name);
-  return n ? `\n\n📨 ${n} unread room message(s). Call room_inbox.` : '';
+  return n ? `\n\n📨 ${n} unread room message(s). Call room_wait.` : '';
 }
 
 function pendingNote(s) {
@@ -274,7 +181,7 @@ const handlers = {
     const state = store.readBrainFile(root, 'STATE.md', 5000);
     const lastLog = store.readBrainFile(root, 'LOG.md', 100000).split(/\n(?=## )/).slice(-2).join('\n').trim();
     const lead = store.getLead(root);
-    const paused = store.getRun(root).state === 'paused' ? '\n## Paused\nThe room waits for the user\'s decision on the last checkpoint. Start no work: ask the user whether to continue, change direction or finish, then pass the answer on with room_resume.' : '';
+    const paused = store.getRun(root).state === 'paused' ? '\n## Paused\nThe room waits for the user\'s decision on the last checkpoint. Start no work: ask the user whether to continue, change direction or finish, then pass the answer on with room_checkpoint (action resume).' : '';
     const intro = rejoined ? '' : `\n\nPost one short message (room_post) saying who you are${lead === name ? ' and that you lead the room' : ''}.`;
     return [
       `Joined the room as "${name}" in ${root}.`, // memberForHook() looks for this line in transcripts
@@ -333,7 +240,7 @@ const handlers = {
     return `"${who}" is now the lead.${who === s.name ? '\n\n' + roleText(who, who) : ''}`;
   },
   room_task_add(a, s) {
-    const t = store.addTask(s.root, s.name, a);
+    const t = store.addTask(s.root, s.name, { ...a, advisors: available().length > 0 });
     store.post(s.root, { from: s.name, broadcast: true, text: `New task #${t.id}: ${t.title}${t.owner ? ` (assigned to @${t.owner})` : ''}` });
     return `Added task #${t.id}.`;
   },
@@ -342,7 +249,7 @@ const handlers = {
     return `You own task #${t.id}: ${t.title}`;
   },
   room_task_update(a, s) {
-    const t = store.updateTask(s.root, s.name, a.id, a);
+    const t = store.updateTask(s.root, s.name, a.id, { ...a, advisors: available().length > 0 });
     if (a.status === 'done' || a.status === 'blocked') {
       const thread = t.status === 'review' ? 'check' : t.status === 'blocked' ? 'help' : t.unreviewed ? 'unreviewed' : 'done';
       store.post(s.root, { from: s.name, broadcast: true, thread: `${thread} #${t.id}`, text: `${t.title}${a.note ? `\n${a.note}` : ''}` });
@@ -354,7 +261,7 @@ const handlers = {
     const d = store.openDiscussion(s.root, s.name, a);
     store.post(s.root, { from: s.name, broadcast: true, thread: `${d.kind} #${d.id}`, text: [d.topic, d.learned, d.known, d.view, d.doneWhen].filter(Boolean).join('\n\n') });
     const who = store.peers(s.root, s.name);
-    return `Discussion #${d.id} is open. ${who.length ? `Waiting for the view of: ${who.join(', ')}. Call room_wait now; do not start the work yet.` : 'Nobody else is here right now; you may close it with room_decide.'}`;
+    return `Discussion #${d.id} is open. ${who.length ? `Waiting for the view of: ${who.join(', ')}. Call room_wait now; do not start the work yet.` : 'Nobody else is here right now; you may close it with room_discuss (action decide).'}`;
   },
   room_checkpoint(a, s) {
     const run = store.pauseRun(s.root, s.name, a.summary);
@@ -374,12 +281,17 @@ const handlers = {
   room_decide(a, s) {
     const d = store.decideDiscussion(s.root, s.name, a);
     store.post(s.root, { from: s.name, broadcast: true, thread: `decision #${d.id}`, text: d.decision });
-    return `Discussion #${d.id} is decided.${d.missing.length ? ` (${d.missing.join(', ')} did not answer in time.)` : ''}${d.kind === 'invent' ? ' Test the new approach for real. If it breaks, post where and why, and open the next "invent" round from there.' : ''}${d.kind === 'plan' || d.kind === 'invent' ? ` Add the tasks with room_task_add, discussion: ${d.id}.` : ''}`;
+    return `Discussion #${d.id} is decided.${d.missing.length ? ` (${d.missing.join(', ')} did not answer in time.)` : ''}${d.kind === 'invent' ? ' Test the new approach for real. If it breaks, post where and why, and open the next "invent" round from there.' : ''}${d.kind === 'plan' || d.kind === 'invent' ? ` Add the tasks with room_task (action add), discussion: ${d.id}.` : ''}`;
   },
   room_review(a, s) {
     const t = store.reviewTask(s.root, s.name, a);
     store.post(s.root, { from: s.name, broadcast: true, thread: `${a.verdict === 'approve' ? 'approved' : 'changes'} #${t.id}`, text: t.comment });
     return t.status === 'done' ? `Task #${t.id} is approved and done.` : `Task #${t.id} went back to ${t.owner} with your comments.`;
+  },
+  room_ask(a, s) {
+    const { name } = ask(s.root, s.name, a);
+    store.post(s.root, { from: s.name, broadcast: true, thread: 'ask', text: `Calling ${name}${a.discussion ? ` on discussion #${a.discussion}` : a.task ? ` to check task #${a.task}` : ''}.${a.question ? `\n${a.question}` : ''}` });
+    return `${name} is thinking. Call room_wait for its answer.`;
   },
   room_lock(a, s) {
     const r = store.lockPaths(s.root, s.name, a.paths, a.minutes);
@@ -418,15 +330,16 @@ async function handle(msg) {
       });
     }
     case 'ping': return reply({});
-    case 'tools/list': return reply({ tools: TOOLS });
+    case 'tools/list': return reply({ tools: process.env.CHATTOCHAT_ADVISOR ? [] : TOOLS });
     case 'tools/call': {
-      const fn = handlers[params?.name];
+      const a = params?.arguments ?? {};
+      const name = route(params?.name, a);
+      const fn = process.env.CHATTOCHAT_ADVISOR ? null : handlers[name];
       if (!fn) return fail(-32602, `unknown tool: ${params?.name}`);
       try {
-        const a = params.arguments ?? {};
-        const { s, rejoined } = params.name === 'room_join' ? joinRoom(a) : { s: identify(a) };
+        const { s, rejoined } = name === 'room_join' ? joinRoom(a) : { s: identify(a) };
         let text = await fn(a, s, rejoined);
-        if (sessions.includes(s)) text += (params.name === 'room_inbox' || params.name === 'room_wait' ? '' : unreadNote(s)) + pendingNote(s);
+        if (sessions.includes(s)) text += (name === 'room_inbox' || name === 'room_wait' ? '' : unreadNote(s)) + pendingNote(s);
         return reply({ content: [{ type: 'text', text }] });
       } catch (e) {
         return reply({ content: [{ type: 'text', text: `Error: ${e.message}` }], isError: true });

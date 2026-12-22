@@ -181,7 +181,7 @@ function addAntigravityHooks(root, force) {
   ok('.agents/hooks.json: Antigravity gets room messages and stays in the room');
 }
 
-export function init({ cwd = process.cwd(), force = false, mcp = true, hooks = true } = {}) {
+export function init({ cwd = process.cwd(), force = false, mcp = true, hooks = true, global = true } = {}) {
   const root = projectRoot(cwd);
   console.log(`chattochat init \u2192 ${root}\n`);
 
@@ -230,13 +230,19 @@ export function init({ cwd = process.cwd(), force = false, mcp = true, hooks = t
   }
   if (hooks) { addClaudeHooks(root, force); addAntigravityHooks(root, force); }
 
+  // 4. tools that only read settings from the home folder: connect the ones that are installed
+  if (mcp && global && !process.env.CHATTOCHAT_NO_GLOBAL) {
+    const has = (...p) => fs.existsSync(path.join(os.homedir(), ...p));
+    if (has('.gemini', 'antigravity')) setup('antigravity', { force });
+    if (has('.gemini', 'config')) addJsonServer(path.join(os.homedir(), '.gemini', 'config', 'mcp_config.json'), 'mcpServers', '~/.gemini/config/mcp_config.json (Antigravity CLI)', mcpEntry(), force);
+    if (has('.codex')) setup('codex', { force });
+  }
+
   console.log(`
 Next:
-  1. Antigravity and Codex read MCP servers from your home folder. Register once with:
-       chattochat setup antigravity     chattochat setup codex
-  2. Restart your IDE / agents so they load the chattochat tools.
-  3. Open the room panel:  chattochat ui
-  4. Tell each agent: "join the room" (or "konuya dahil ol").`);
+  1. Restart your IDE / agents so they load the chattochat tools.
+  2. Open the room panel:  chattochat ui  (or the ChatToChat side bar)
+  3. Tell an agent: "join the room" (or "odaya katıl").`);
 }
 
 // ---------- global client setup ----------

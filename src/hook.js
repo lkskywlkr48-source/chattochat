@@ -109,6 +109,10 @@ function output(client, event, d) {
 
 export async function runHook(client) {
   const input = await readStdin();
+  if (process.env.CHATTOCHAT_ADVISOR) { // a one-off advisor is not a member
+    if (client === 'antigravity') process.stdout.write(JSON.stringify(input.hookEventName === 'Stop' ? { decision: 'stop' } : {}) + '\n');
+    return;
+  }
   const event = client === 'claude' ? input.hook_event_name : input.hookEventName;
   let d = { kind: 'none' };
   if (client === 'antigravity' && event === 'PreToolUse') {

@@ -324,7 +324,7 @@ const TASK_STATES = new Set(['open', 'claimed', 'review', 'done', 'blocked']);
 
 export function listTasks(root) { return readJSON(f(root, 'tasks.json'), []); }
 
-export function addTask(root, by, { title, details = '', assignee = '', discussion }) {
+export function addTask(root, by, { title, details = '', assignee = '', discussion, advisors = false }) {
   const author = by === 'user' ? 'user' : normalizeName(by);
   const t = String(title ?? '').trim();
   if (!t) throw new Error('task title is required');
@@ -332,7 +332,7 @@ export function addTask(root, by, { title, details = '', assignee = '', discussi
     const tasks = listTasks(root);
     if (author !== 'user') checkRun(root);
     // Agents agree on a plan before anyone gets work. The user may add tasks freely.
-    if (author !== 'user' && peers(root, author).length) checkPlan(root, tasks, discussion);
+    if (author !== 'user' && (advisors || peers(root, author).length)) checkPlan(root, tasks, discussion);
     const id = (tasks.reduce((mx, x) => Math.max(mx, x.id), 0) || 0) + 1;
     const owner = assignee ? normalizeName(assignee) : '';
     const task = { id, title: t.slice(0, 200), details: String(details).slice(0, 2000), status: owner ? 'claimed' : 'open',
@@ -352,7 +352,7 @@ export function claimTask(root, rawName, id) {
     if (!task) throw new Error(`no task #${id}`);
     if (task.status === 'done') throw new Error(`task #${id} is already done`);
     checkRun(root);
-    if (task.status === 'review') throw new Error(`task #${id} is waiting for review; use room_review`);
+    if (task.status === 'review') throw new Error(`task #${id} is waiting for review; use room_task (action review)`);
     if (task.owner && task.owner !== name && task.status === 'claimed') throw new Error(`task #${id} is already claimed by ${task.owner}`);
     Object.assign(task, { owner: name, status: 'claimed', updated: new Date().toISOString() });
     writeJSON(f(root, 'tasks.json'), tasks);
@@ -360,7 +360,7 @@ export function claimTask(root, rawName, id) {
   });
 }
 
-export function updateTask(root, by, id, { status, note }) {
+export function updateTask(root, by, id, { status, note, advisors = false }) {
   const name = by === 'user' ? 'user' : normalizeName(by);
   return withLock(root, () => {
     const tasks = listTasks(root);
@@ -368,7 +368,7 @@ export function updateTask(root, by, id, { status, note }) {
     if (!task) throw new Error(`no task #${id}`);
     if (status) {
       if (!TASK_STATES.has(status)) throw new Error(`status must be one of: ${[...TASK_STATES].join(', ')}`);
-      if (status === 'done' && name !== 'user' && task.status !== 'done') finish(root, task, name);
+      if (status === 'done' && name !== 'user' && task.status !== 'done') finish(root, task, name, advisors);
       else task.status = status;
       if (status === 'open') task.owner = '';
     }
@@ -407,7 +407,7 @@ function findDiscussion(list, id) {
   return d;
 }
 
-const missingViews = (root, d) => peers(root, d.by).filter((p) => !d.views.some((v) => v.by === p));
+const missingViews = (root, d) => [...new Set([...peers(root, d.by), ...(d.asked ?? [])])].filter((p) => !d.views.some((v) => v.by === p));
 
 export function openDiscussion(root, by, { kind = 'plan', topic, view, known, done_when, learned, progress }) {
   const name = normalizeName(by);
@@ -445,13 +445,10 @@ export function openDiscussion(root, by, { kind = 'plan', topic, view, known, do
 export function addView(root, by, { id, stance, view }) {
   const name = normalizeName(by);
   if (!['agree', 'disagree', 'alternative'].includes(stance)) throw new Error('stance must be one of: agree, disagree, alternative');
-  const v = substance(view, 'your view');
+  const v = substance(view, 'your view (say why)');
   return withLock(root, () => {
     const list = listDiscussions(root);
     const d = findDiscussion(list, id);
-    if (d.kind === 'invent' && stance !== 'alternative' && !d.views.some((x) => x.by === name && x.stance === 'alternative')) {
-      throw new Error('this round is for new ways: first bring your own different idea (stance "alternative"), then comment on the others');
-    }
     d.views.push({ by: name, stance, text: v, ts: new Date().toISOString() });
     writeJSON(f(root, 'discussions.json'), list);
     return { ...d, missing: missingViews(root, d) };
@@ -464,7 +461,10 @@ export function decideDiscussion(root, by, { id, decision }) {
   return withLock(root, () => {
     const list = listDiscussions(root);
     const d = findDiscussion(list, id);
-    if (d.by !== name && getLead(root) !== name) throw new Error(`only ${d.by} or the lead can close discussion #${id}`);
+    // Everyone gives an opinion; the lead weighs them and takes the final call.
+    const lead = getLead(root);
+    if (lead && lead !== name && peers(root, name).includes(lead)) throw new Error(`the lead (${lead}) takes the final decision on discussion #${id}. Give your view and call room_wait`);
+    if (!lead && d.by !== name) throw new Error(`only ${d.by} can close discussion #${id}`);
     const missing = missingViews(root, d);
     if (missing.length && Date.now() - Date.parse(d.created) < VIEW_WAIT_MS) {
       throw new Error(`still waiting for the view of ${missing.join(', ')} on discussion #${id}. Call room_wait; do not decide or start without them`);
@@ -477,20 +477,20 @@ export function decideDiscussion(root, by, { id, decision }) {
 
 /** A task needs a plan everyone discussed. A plan whose tasks are all done is used up. */
 function checkPlan(root, tasks, id) {
-  const how = 'Open one with room_discuss (kind "plan"), hear everyone, close it with room_decide, then pass its id as `discussion`.';
+  const how = 'Open one with room_discuss (kind "plan"), hear everyone, close it with room_discuss (action decide), then pass its id as `discussion`.';
   if (!id) throw new Error(`the team has not discussed this work. ${how}`);
   const d = listDiscussions(root).find((x) => x.id === Number(id));
   if (!d) throw new Error(`no discussion #${id}. ${how}`);
-  if (d.status !== 'decided') throw new Error(`discussion #${id} is still open: hear everyone and close it with room_decide first`);
+  if (d.status !== 'decided') throw new Error(`discussion #${id} is still open: hear everyone and close it with room_discuss (action decide) first`);
   const used = tasks.filter((t) => t.discussion === d.id);
   if (used.length && used.every((t) => t.status === 'done')) throw new Error(`all work from discussion #${id} is finished; new work needs a new discussion. ${how}`);
 }
 
 /** "done" from an agent means "ready for another member to check" while someone is here to check it. */
-function finish(root, task, name) {
+function finish(root, task, name, advisors) {
   if (!task.owner) task.owner = name;
   const waited = task.status === 'review' && Date.now() - Date.parse(task.reviewSince) > REVIEW_WAIT_MS;
-  if (!peers(root, task.owner).length || waited) { task.status = 'done'; task.unreviewed = true; return; }
+  if ((!advisors && !peers(root, task.owner).length) || waited) { task.status = 'done'; task.unreviewed = true; return; }
   if (task.status !== 'review') task.reviewSince = new Date().toISOString();
   task.status = 'review';
 }
@@ -529,10 +529,54 @@ export function pendingFor(root, name) {
   }
   for (const d of listDiscussions(root).filter((x) => x.status === 'open')) {
     if (d.by !== name && !d.views.some((v) => v.by === name)) out.push(`Give your view on discussion #${d.id} (${d.kind}, by ${d.by}) with room_view: ${d.topic.slice(0, 200)}`);
-    else if (d.by === name && !missingViews(root, d).length) out.push(`Everyone has spoken on discussion #${d.id}: answer their points and close it with room_decide.`);
+    else if (d.by === name && !missingViews(root, d).length) out.push(`Everyone has spoken on discussion #${d.id}: answer their points and close it with room_discuss (action decide).`);
   }
-  for (const t of listTasks(root).filter((x) => x.status === 'review' && x.owner !== name)) out.push(`Check ${t.owner}'s work on task #${t.id} (${t.title}) with room_review.`);
+  for (const t of listTasks(root).filter((x) => x.status === 'review' && x.owner !== name)) out.push(`Check ${t.owner}'s work on task #${t.id} (${t.title}) with room_task (action review).`);
   return out;
+}
+
+// ---------- advisors (see advisor.js) ----------
+
+const MAX_ASKS = num(process.env.CHATTOCHAT_ASKS, 8); // advisor calls per run cost money
+
+/** Note that an advisor was called, so a decision waits for it. */
+export function startAsk(root, name, { discussion, task }) {
+  return withLock(root, () => {
+    checkRun(root);
+    const run = getRun(root);
+    if ((run.asks || 0) >= MAX_ASKS) throw new Error(`this run already called advisors ${MAX_ASKS} times. Decide with what you have, or the lead calls room_checkpoint.`);
+    const list = listDiscussions(root);
+    const d = discussion ? findDiscussion(list, discussion) : null;
+    const t = task ? listTasks(root).find((x) => x.id === Number(task)) : null;
+    if (task && t?.status !== 'review') throw new Error(`task #${task} is not waiting for review`);
+    if (d) { d.asked = [...new Set([...(d.asked ?? []), name])]; writeJSON(f(root, 'discussions.json'), list); }
+    writeJSON(f(root, 'run.json'), { ...run, asks: (run.asks || 0) + 1 });
+    return { d, t };
+  });
+}
+
+/** Put an advisor's answer (or failure) into the room, as a view or a review when asked for one. */
+export function finishAsk(root, name, by, { discussion, task, answer = '', error = '' }) {
+  const mark = answer.match(/^\W*(STANCE|VERDICT)\W+(agree|disagree|alternative|approve|changes)\W*$/im);
+  const word = mark?.[2].toLowerCase();
+  const text = (mark ? answer.replace(mark[0], '') : answer).trim().slice(0, 5500);
+  let thread;
+  if (!error) {
+    try {
+      if (discussion) { const stance = ['agree', 'disagree'].includes(word) ? word : 'alternative'; addView(root, name, { id: discussion, stance, view: text }); thread = `${stance} #${discussion}`; }
+      else if (task && (word === 'approve' || word === 'changes')) { reviewTask(root, name, { id: task, verdict: word, comment: text }); thread = `${word === 'approve' ? 'approved' : 'changes'} #${task}`; }
+    } catch { /* decided or reviewed meanwhile: the answer still reaches the asker */ }
+  }
+  if (discussion && (error || !thread)) {
+    withLock(root, () => {
+      const list = listDiscussions(root);
+      const d = list.find((x) => x.id === Number(discussion));
+      if (d?.asked) { d.asked = d.asked.filter((n) => n !== name); writeJSON(f(root, 'discussions.json'), list); }
+    });
+  }
+  post(root, error
+    ? { from: name, to: [by], text: `could not answer: ${error.slice(0, 500)}` }
+    : { from: name, ...(thread ? { broadcast: true, thread } : { to: [by] }), text: text || '(empty answer)' });
 }
 
 // ---------- runs: stop now and then and ask the user ----------
@@ -552,8 +596,8 @@ export function runLimit(root) {
 
 function checkRun(root) {
   const { state } = getRun(root);
-  if (state === 'paused') throw new Error('the room is paused until the user decides. Call room_wait. If the user answered you directly, pass it on with room_resume.');
-  if (state === 'finishing') throw new Error('the user wants to finish: no new work. Post the final report and call room_leave. Only if the user gave a new goal since, pass it on with room_resume.');
+  if (state === 'paused') throw new Error('the room is paused until the user decides. Call room_wait. If the user answered you directly, pass it on with room_checkpoint (action resume).');
+  if (state === 'finishing') throw new Error('the user wants to finish: no new work. Post the final report and call room_leave. Only if the user gave a new goal since, pass it on with room_checkpoint (action resume).');
 }
 
 export function pauseRun(root, by, summary) {

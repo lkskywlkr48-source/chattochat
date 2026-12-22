@@ -12,6 +12,9 @@ import * as panel from '../src/panel.js';
 // Never touch the real Claude Code settings from tests.
 process.env.CHATTOCHAT_NO_CLAUDE_CLI = '1';
 
+process.env.CHATTOCHAT_ADVISORS = 'off';
+process.env.CHATTOCHAT_NO_GLOBAL = '1'; // never touch the real home folder
+
 const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
 const BIN = path.join(ROOT, 'bin', 'chattochat.js');
 
@@ -124,8 +127,8 @@ test('two agents talk through two MCP server processes', async () => {
     const g = await gemini.tool('room_join', { project_dir: dir, name: 'gemini', model: 'gemini-3-pro' });
     assert.match(g.text, /#1 \[claimed · gemini\] Fix the navbar/);
     assert.match(g.text, /opus \[LEAD\] \(claude-opus-5-5, Claude Code\): working/);
-    assert.match(g.text, /"opus" leads this room .*You are a member with an equal say/);
-    assert.match(joined.text, /You are the LEAD of this room/);
+    assert.match(g.text, /"opus" leads and decides\. Give your own opinion/);
+    assert.match(joined.text, /You are the LEAD: hear everyone/);
 
     const waiter = gemini.tool('room_wait', { seconds: 10 });
     await new Promise((r) => setTimeout(r, 300));
@@ -387,14 +390,12 @@ test('a silent member cannot block the others forever', () => {
   assert.equal(t.unreviewed, true);
 });
 
-test('an "invent" round needs the known ways listed and a new idea from everyone', () => {
+test('an "invent" round needs the known ways listed but no forced new idea', () => {
   const dir = tmpProject();
   const text = 'A complete sentence with enough words to count.';
   store.join(dir, 'opus'); store.join(dir, 'gemini');
   assert.throws(() => store.openDiscussion(dir, 'opus', { kind: 'invent', topic: 'x', view: text, done_when: text }), /already tried/);
   store.openDiscussion(dir, 'opus', { kind: 'invent', topic: 'x', view: text, known: text, done_when: text });
-  assert.throws(() => store.addView(dir, 'gemini', { id: 1, stance: 'agree', view: text }), /your own different idea/);
-  store.addView(dir, 'gemini', { id: 1, stance: 'alternative', view: text });
   store.addView(dir, 'gemini', { id: 1, stance: 'agree', view: text });
   store.decideDiscussion(dir, 'opus', { id: 1, decision: text });
   assert.equal(store.addTask(dir, 'opus', { title: 'test it', discussion: 1 }).discussion, 1);
@@ -560,4 +561,36 @@ test('hooks reach the right chat when a window hosts several', async () => {
   assert.deepEqual(await use('call_mcp_tool', { ServerName: 'chattochat', ToolName: 'room_post', Arguments: '{"text":"hi"}' }), { overwrite: { Arguments: '{"text":"hi","chat_id":"c1"}' } });
   assert.deepEqual(await use('mcp_chattochat_room_post', { text: 'hi' }), { overwrite: { chat_id: 'c1' } });
   assert.deepEqual(await use('call_mcp_tool', { ServerName: 'other', ToolName: 'x', Arguments: {} }), {});
+});
+
+test('a lone lead consults and gets checked through advisors, and the lead decides', async () => {
+  const dir = tmpProject();
+  const fake = path.join(dir, 'fake-claude');
+  fs.writeFileSync(fake, `#!${process.execPath}\nconst p = process.argv[3];\nconsole.log((p.includes('VERDICT') ? 'VERDICT: approve' : 'STANCE: disagree') + '\\nThe cache would serve deleted files, so clear it on every change.');\n`, { mode: 0o755 });
+  process.env.CHATTOCHAT_ADVISORS = 'claude'; process.env.CHATTOCHAT_CLAUDE_BIN = fake;
+  const opus = mcpClient(dir);
+  const text = 'A complete sentence with enough words to count.';
+  const until = async (ok) => { for (let i = 0; i < 100 && !ok(); i++) await new Promise((r) => setTimeout(r, 50)); assert.ok(ok()); };
+  try {
+    const names = (await opus.call('tools/list', {})).result.tools.map((t) => t.name);
+    assert.equal(names.length, 10);
+    assert.match((await opus.tool('room_join', { project_dir: dir, name: 'opus', model: 'o' })).text, /room_ask \(claude\)/);
+    assert.match((await opus.tool('room_task', { action: 'add', title: 'cache' })).text, /not discussed/);
+    await opus.tool('room_discuss', { kind: 'plan', topic: 'speed up search', view: text, done_when: text });
+    await opus.tool('room_ask', { who: 'claude', discussion: 1 });
+    await until(() => store.listDiscussions(dir)[0].views.length === 1);
+    assert.equal(store.listDiscussions(dir)[0].views[0].stance, 'disagree');
+    assert.equal((await opus.tool('room_discuss', { action: 'decide', id: 1, decision: text })).isError, false);
+    await opus.tool('room_task', { action: 'add', title: 'cache', assignee: 'opus', discussion: 1 });
+    assert.match((await opus.tool('room_task', { action: 'update', id: 1, status: 'done' })).text, /waits for another/);
+    await opus.tool('room_ask', { who: 'claude', task: 1 });
+    await until(() => store.listTasks(dir)[0].status === 'done');
+    assert.equal(store.listTasks(dir)[0].reviewer, 'claude-advisor');
+    assert.ok(!store.listMembers(dir).some((m) => m.name === 'claude-advisor'), 'an advisor never becomes a member');
+  } finally { opus.close(); process.env.CHATTOCHAT_ADVISORS = 'off'; delete process.env.CHATTOCHAT_CLAUDE_BIN; }
+
+  store.join(dir, 'gemini');
+  store.openDiscussion(dir, 'gemini', { kind: 'idea', topic: 'x', view: text });
+  store.addView(dir, 'opus', { id: 2, stance: 'agree', view: text });
+  assert.throws(() => store.decideDiscussion(dir, 'gemini', { id: 2, decision: text }), /the lead \(opus\) takes the final decision/);
 });

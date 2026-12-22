@@ -229,7 +229,7 @@
       clear: 'Clear chat', clearYes: 'Clear', cancel: 'Cancel', cleared: 'You cleared the chat.',
       clearAsk: 'Clear all messages, tasks and discussions? Agents still in the room drop the old work. The project memory stays, and the old chat is kept in .brain/room/archive.',
       round: 'Round', minutes: 'min', pausedShort: 'Waiting for you', saidContinue: 'Continue.', saidFinish: 'Finish and write the final report.',
-      tag_checkpoint: 'Break: your decision', tag_continue: 'Continue', tag_redirect: 'New direction', tag_finish: 'Finish', left: 'Left the room.', leftQuiet: 'Left the room because nothing new happened. To call back, write “join the room” in its own window.',
+      tag_checkpoint: 'Break: your decision', tag_ask: 'Calls an advisor', tag_continue: 'Continue', tag_redirect: 'New direction', tag_finish: 'Finish', left: 'Left the room.', leftQuiet: 'Left the room because nothing new happened. To call back, write “join the room” in its own window.',
       tag_plan: 'Plan: what do you think?', tag_idea: 'Asks for ideas', tag_invent: 'Looking for a new way', tag_help: 'Needs help', tag_agree: 'Agrees', tag_disagree: 'Objects', tag_alternative: 'Other idea',
       tag_decision: 'Decision', tag_check: 'Please check', tag_approved: 'Checked, approved', tag_changes: 'Wants changes', tag_done: 'Done', tag_unreviewed: 'Done, not checked',
       st_open: 'open', st_claimed: 'in progress', st_review: 'being checked', st_done: 'done', st_blocked: 'needs help' },
@@ -244,7 +244,7 @@
       clear: 'Sohbeti temizle', clearYes: 'Temizle', cancel: 'Vazgeç', cleared: 'Sohbeti temizledin.',
       clearAsk: 'Tüm mesajlar, görevler ve tartışmalar temizlensin mi? Odadaki ajanlar eski işi bırakır. Proje hafızası kalır, eski sohbet .brain/room/archive içinde saklanır.',
       round: 'Tur', minutes: 'dk', pausedShort: 'Seni bekliyor', saidContinue: 'Devam edin.', saidFinish: 'Bitirin ve son raporu yazın.',
-      tag_checkpoint: 'Mola: karar senin', tag_continue: 'Devam', tag_redirect: 'Yeni yön', tag_finish: 'Bitir', left: 'Odadan ayrıldı.', leftQuiet: 'Yeni bir şey olmadığı için odadan ayrıldı. Geri çağırmak için kendi penceresine “odaya katıl” yaz.',
+      tag_checkpoint: 'Mola: karar senin', tag_ask: 'Danışman çağırıyor', tag_continue: 'Devam', tag_redirect: 'Yeni yön', tag_finish: 'Bitir', left: 'Odadan ayrıldı.', leftQuiet: 'Yeni bir şey olmadığı için odadan ayrıldı. Geri çağırmak için kendi penceresine “odaya katıl” yaz.',
       tag_plan: 'Plan: ne dersiniz?', tag_idea: 'Fikir istiyor', tag_invent: 'Yeni yol arıyor', tag_help: 'Yardım istiyor', tag_agree: 'Katılıyor', tag_disagree: 'İtiraz ediyor', tag_alternative: 'Başka öneri',
       tag_decision: 'Karar', tag_check: 'Kontrol istiyor', tag_approved: 'Kontrol etti, onayladı', tag_changes: 'Düzeltme istiyor', tag_done: 'Bitti', tag_unreviewed: 'Bitti, kontrol edilmedi',
       st_open: 'açık', st_claimed: 'yapılıyor', st_review: 'kontrol ediliyor', st_done: 'bitti', st_blocked: 'yardım bekliyor' },
@@ -293,10 +293,10 @@
   const log = $('log');
   const nearBottom = () => log.scrollHeight - log.scrollTop - log.clientHeight < 80;
 
-  const TAG = { checkpoint: 'ask', continue: 'yes', redirect: 'yes', finish: 'yes', plan: 'ask', invent: 'ask', idea: 'ask', help: 'ask', check: 'ask', disagree: 'no', changes: 'no', agree: 'yes', approved: 'yes', decision: 'yes', done: 'yes', alternative: '', unreviewed: '' };
+  const TAG = { ask: 'ask', checkpoint: 'ask', continue: 'yes', redirect: 'yes', finish: 'yes', plan: 'ask', invent: 'ask', idea: 'ask', help: 'ask', check: 'ask', disagree: 'no', changes: 'no', agree: 'yes', approved: 'yes', decision: 'yes', done: 'yes', alternative: '', unreviewed: '' };
   function tagHtml(thread) {
-    const [, kind, id] = /^([a-z]+) #(\d+)$/.exec(thread || '') || [];
-    return kind && kind in TAG ? `<span class="tag ${TAG[kind]}">${esc(t('tag_' + kind))} · #${id}</span>` : '';
+    const [, kind, id] = /^([a-z]+)(?: #(\d+))?$/.exec(thread || '') || [];
+    return kind && kind in TAG ? `<span class="tag ${TAG[kind]}">${esc(t('tag_' + kind))}${id ? ` · #${id}` : ''}</span>` : '';
   }
 
   function renderMessages(msgs, initial) {

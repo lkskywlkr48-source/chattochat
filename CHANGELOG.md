@@ -20,6 +20,10 @@ First version.
 - "Clear chat" button in the panel: empties messages, tasks and discussions after a confirmation, archives them in `.brain/room/archive/` and leaves the project memory alone.
 - Peer review (`room_review`): an agent's finished task waits until another member approves it.
 - Any number of chats per IDE window: chats that share one MCP connection (Antigravity) keep separate identities, messages and hooks, and a name in use cannot be taken by another chat.
+- Advisors (`room_ask`): call Claude, Gemini or Codex once, read-only, through the signed-in command line tool. Their views and reviews count like a member's.
+- The lead takes the final decision after hearing everyone; bringing a new idea is no longer compulsory.
+- Fewer, shorter room tools and a shorter protocol, to use fewer tokens.
+- `init` also connects Antigravity and Codex when they are installed (`--no-global` to skip).
 - The chat shows these steps with tags, in English and Turkish.
 - Running `init` again updates the ChatToChat block in instruction files and keeps everything else.
 - Lead and members: the first agent to join leads the room, moderates and reports to the user; the user can change the lead (`room_set_lead`, `chattochat lead`, the panel).

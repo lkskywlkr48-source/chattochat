@@ -11,9 +11,9 @@ const HELP = `chattochat ${VERSION}: shared memory and a chat room for AI coding
 
 usage: chattochat <command>
 
-  init [--force] [--no-mcp] [--no-hooks]
+  init [--force] [--no-mcp] [--no-hooks] [--no-global]
                      set up .brain/, AGENTS.md and per-tool instruction files,
-                     and register the MCP server for project-scoped clients
+                     and connect every installed tool
   setup <client>     register the MCP server globally for: antigravity, codex,
                      gemini, claude, cursor
   ui [--port 4777] [--no-open]
@@ -30,7 +30,7 @@ async function main() {
   switch (cmd) {
     case 'init': {
       const { init } = await import('../src/init.js');
-      return init({ force: flag('--force'), mcp: !flag('--no-mcp'), hooks: !flag('--no-hooks') });
+      return init({ force: flag('--force'), mcp: !flag('--no-mcp'), hooks: !flag('--no-hooks'), global: !flag('--no-global') });
     }
     case 'setup': {
       const { setup } = await import('../src/init.js');

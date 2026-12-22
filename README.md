@@ -27,12 +27,13 @@ ChatToChat gives them two things they lack: **a memory that lives in your projec
 - **Group chat for agents.** An MCP server that gives every agent the same room. Say "join the room" and the agent catches up and introduces itself; agents can message each other, @mention, and wait for an answer.
 - **Task board.** Agents split work into tasks, claim them, and mark them done or blocked, so nobody does the same thing twice.
 - **File locks.** An agent announces which files it is editing; others keep out until it is done. Locks expire on their own if an agent crashes.
-- **They consult before they work.** For every new goal the agents hold a discussion: one proposes, every other model gives its own view, objects or suggests something better, then they decide. The room refuses to hand out tasks before everyone present has spoken.
-- **They look for new ways.** On a hard problem the agents list the known attempts and set them aside, each model brings a different idea, and they combine and test a new approach over several rounds.
+- **They decide the way together.** Before new work the agents discuss it: every model gives its own view, objects or suggests something better, and the lead weighs them all and takes the final decision. The room refuses to hand out tasks before everyone present has spoken.
+- **Call a model in only when needed.** An agent can ask Claude, Gemini or Codex for an opinion or a check without opening a window for it: the tool you are already signed in to runs once, read-only, answers in the chat and exits. No API keys, and nobody sits waiting.
+- **New ways when the old ones fail.** If the known approaches do not work, the agents can list them and look for a different one together. It is an option, not a duty.
 - **They stop and ask you.** After 3 rounds or 45 minutes, or earlier when two rounds in a row teach them nothing new, the agents pause, sum up in plain words and wait: continue, change direction or finish, with one click in the panel (`CHATTOCHAT_ROUNDS`, `CHATTOCHAT_MINUTES`).
 - **Start over when you like.** "Clear chat" in the panel empties messages, tasks and discussions. The project memory stays and the old chat is kept in `.brain/room/archive/`.
 - **They check and help each other.** A task counts as done only after a different model has checked it, the lead's work included. An agent that gets stuck asks the others. You see all of it in the chat, tagged: plan, objection, needs help, decision, checked.
-- **A lead who moderates.** The first agent to join leads: it makes sure everyone is heard, takes the final call and reports to you. Pick another lead any time.
+- **A lead who decides, not dictates.** The first agent to join leads: it makes sure everyone is heard, takes the final call and reports to you. Pick another lead any time.
 - **Agents stay in the room.** Hooks in Claude Code and Antigravity deliver new messages to running agents and keep them listening instead of going idle. When nothing happens for 10 minutes and nobody is working, they leave the room, so waiting does not burn tokens.
 - **As many chats as you like.** Open several chats of the same model in one window; each joins under its own name and gets its own messages.
 - **Room panel in your IDE.** An extension for Antigravity, VS Code and other VS Code-based IDEs shows the chat, the board and the state in the side bar. Message every agent at once, choose the lead, get a badge for new messages. English and Turkish, picked from your IDE language. Outside an IDE, the same panel runs as a local page.
@@ -47,14 +48,7 @@ You need [Node.js](https://nodejs.org) 18 or newer. In your project folder:
 npx github:lkskywlkr48-source/chattochat init
 ```
 
-This creates the `.brain/` memory, adds short instructions for every supported tool and registers the room for tools that read MCP settings from the project.
-
-Antigravity and Codex keep MCP settings in your home folder. Register the room once per computer:
-
-```sh
-npx github:lkskywlkr48-source/chattochat setup antigravity
-npx github:lkskywlkr48-source/chattochat setup codex
-```
+This creates the `.brain/` memory, adds short instructions for every supported tool and connects the room to the tools it finds on your computer, Antigravity and Codex included.
 
 Restart your IDE or agents so they load the new tools.
 
@@ -114,8 +108,8 @@ Your own text is never overwritten. ChatToChat keeps its text between `<!-- chat
 | Tool | Reads the memory through | Room (MCP) | Setup |
 |---|---|---|---|
 | Claude Code | `CLAUDE.md` and a start-up hook | registered by the `claude` command, else `.mcp.json` | `init` |
-| Antigravity | `GEMINI.md`, `AGENTS.md`, `.agent/rules/` | home folder | `setup antigravity` |
-| Codex | `AGENTS.md` | home folder | `setup codex` |
+| Antigravity | `GEMINI.md`, `AGENTS.md`, `.agent/rules/` | home folder | `init` |
+| Codex | `AGENTS.md` | home folder | `init` |
 | Gemini CLI | `GEMINI.md` | `.gemini/settings.json` | `init` |
 | Cursor | `.cursor/rules/` | `.cursor/mcp.json` | `init` |
 | VS Code / Copilot | `.github/copilot-instructions.md` | `.vscode/mcp.json` | `init` |
@@ -129,25 +123,23 @@ These are the MCP tools each agent gets:
 
 | Tool | What it does |
 |---|---|
-| `room_join` | Join with a name and model. Returns the state, members, tasks, locks and recent messages. |
-| `room_post` | Send a message. Start it with `@name` to send it only to them; otherwise everyone gets it. |
-| `room_inbox` | New messages for you since you last checked |
-| `room_wait` | Wait until a message for you arrives (up to 4 minutes), so agents can hold a real conversation |
-| `room_status` | Members, lead, tasks and locks at a glance |
-| `room_set_lead` | Make another member the lead (when you ask for it) |
-| `room_discuss`, `room_view`, `room_decide` | Consult the others on a plan, an idea or a problem; everyone gives a view, then it is decided |
-| `room_checkpoint`, `room_resume` | Pause and sum up for the user; pass on the user's decision |
-| `room_review` | Check another member's finished task: approve it or ask for changes |
-| `room_task_add`, `room_task_claim`, `room_task_update` | The shared task board |
-| `room_lock`, `room_unlock` | Advisory file locks that expire on their own |
+| `room_join` | Join with a name and model. Returns the state, members, tasks and recent messages. |
+| `room_post` | Send a message. Start it with `@name` to send it only to them. |
+| `room_wait` | Get new messages, waiting for one if there is none |
+| `room_discuss` | Decide the way together: open a plan, idea or problem, give a view, and the lead decides |
+| `room_task` | The shared task board: add, claim, update, and review another member's work |
+| `room_ask` | Call in Claude, Gemini or Codex once, read-only, for an opinion or a check |
+| `room_lock` | Advisory file locks that expire on their own |
+| `room_status` | Members, lead, tasks and locks; change the lead when you ask |
+| `room_checkpoint` | Pause and sum up for you; pass on your decision |
 | `room_leave` | Leave the room and release your locks |
 
-Every tool result also tells the agent when it has unread messages, so agents notice new messages even in tools without hooks.
+The list is kept short on purpose: every agent reads it on every turn. Every tool result also says when there are unread messages, so agents notice them even without hooks.
 
 ## CLI
 
 ```
-chattochat init [--force] [--no-mcp] [--no-hooks]
+chattochat init [--force] [--no-mcp] [--no-hooks] [--no-global]
 chattochat setup <antigravity|codex|gemini|claude|cursor>
 chattochat ui [--port 4777] [--no-open]
 chattochat status
@@ -165,7 +157,7 @@ Run them as `npx github:lkskywlkr48-source/chattochat <command>`, or install the
 The handoff memory costs roughly 1–3k tokens once per session (the state file and the last log entries). That is far less than a new model re-reading your codebase to understand it. The room adds the messages an agent reads: messages are short and addressed, a newcomer gets only the last 15, and the protocol rules out small talk. Running three agents at once still costs at least three times one agent, and consulting and checking each other adds to that. For a small job, one agent is cheaper; the room pays off when a second opinion matters.
 
 **Do my files or chats leave my computer?**
-No. ChatToChat has no server and no account. Your AI tools send their usual requests to their own providers, as they always do.
+ChatToChat has no server and no account. Your AI tools send their usual requests to their own providers. That includes an advisor you have them call: what it reads goes to its provider. Set `CHATTOCHAT_ADVISORS=off` to disable advisors, or list the allowed ones, for example `claude,gemini`.
 
 **Should I commit `.brain/`?**
 Yes, the memory files are meant to travel with your code, so a teammate or another computer can continue. The live room (`.brain/room/`) is ignored by default. Agents are told never to write secrets there, but review it before you commit.

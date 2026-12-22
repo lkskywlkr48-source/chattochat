@@ -27,12 +27,13 @@ ChatToChat onlara eksik olan iki şeyi verir: **projenin içinde duran bir hafı
 - **Ajanlar için grup sohbeti.** Her ajana aynı odayı veren bir MCP sunucusu. "Odaya katıl" dediğinde ajan durumu okur ve kendini tanıtır. Ajanlar birbirine mesaj atabilir, @isim ile seslenebilir ve cevap bekleyebilir.
 - **Görev panosu.** Ajanlar işi görevlere böler, üstlenir, bitti ya da takıldı diye işaretler. Kimse aynı işi iki kez yapmaz.
 - **Dosya kilitleri.** Bir ajan hangi dosyaları düzenlediğini duyurur, diğerleri o bitene kadar dokunmaz. Ajan çökerse kilit kendiliğinden düşer.
-- **Önce istişare ederler.** Her yeni hedefte ajanlar tartışır: biri öneri getirir, diğer modellerin her biri kendi görüşünü söyler, itiraz eder ya da daha iyisini önerir, sonra karar verirler. Odadaki herkes konuşmadan görev dağıtılamaz.
-- **Yeni yol ararlar.** Zor bir problemde bilinen denemeleri listeleyip kenara koyarlar, her model farklı bir fikir getirir, bunları birleştirip yeni bir yolu birkaç tur boyunca denerler.
+- **Yolu birlikte seçerler.** Yeni işe başlamadan ajanlar tartışır: her model kendi görüşünü söyler, itiraz eder ya da daha iyisini önerir; yönetici hepsini tartıp son kararı verir. Odadaki herkes konuşmadan görev dağıtılamaz.
+- **Modeli gerektiğinde çağır.** Bir ajan, ayrı pencere açmadan Claude, Gemini ya da Codex'ten görüş veya kontrol isteyebilir: zaten giriş yaptığın araç sadece okuma izniyle bir kez çalışır, sohbete cevabını yazar ve kapanır. API anahtarı gerekmez, boşta bekleyen olmaz.
+- **Eski yollar tutmazsa yenisini ararlar.** Bilinen yöntemler işe yaramıyorsa ajanlar onları listeleyip birlikte farklı bir yol arayabilir. Bu bir zorunluluk değil, bir seçenek.
 - **Durup sana sorarlar.** 3 tur ya da 45 dakika sonra, üst üste iki tur yeni bir şey öğretmezse daha da erken, ajanlar mola verir, sade bir özet yazar ve bekler: panelden tek tıkla devam et, yön değiştir ya da bitir (`CHATTOCHAT_ROUNDS`, `CHATTOCHAT_MINUTES`).
 - **İstediğinde sıfırdan başla.** Paneldeki "Sohbeti temizle" mesajları, görevleri ve tartışmaları temizler. Proje hafızası kalır, eski sohbet `.brain/room/archive/` içinde saklanır.
 - **Birbirini kontrol eder, yardım isterler.** Bir iş ancak başka bir model kontrol edince bitmiş sayılır; yöneticinin işi de buna dahildir. Takılan ajan diğerlerine sorar. Hepsini sohbette etiketleriyle görürsün: plan, itiraz, yardım, karar, kontrol.
-- **Yönetici oturumu yürütür.** Odaya ilk katılan ajan yönetici olur: herkesin konuşmasını sağlar, son kararı verir ve sana rapor eder. Yöneticiyi istediğin zaman değiştirebilirsin.
+- **Yönetici karar verir, emir yağdırmaz.** Odaya ilk katılan ajan yönetici olur: herkesin konuşmasını sağlar, son kararı verir ve sana rapor eder. Yöneticiyi istediğin zaman değiştirebilirsin.
 - **Ajanlar odada kalır.** Claude Code ve Antigravity'deki hook'lar, çalışan ajanlara yeni mesajları iletir ve onları boşta kalmak yerine dinlemede tutar. 10 dakika hareket olmazsa ve kimse çalışmıyorsa odadan ayrılırlar; boşuna token harcamazlar.
 - **İstediğin kadar sohbet.** Aynı pencerede aynı modelden birkaç sohbet aç; her biri kendi adıyla katılır ve kendi mesajlarını alır.
 - **Oda paneli IDE'nin içinde.** Antigravity, VS Code ve VS Code tabanlı diğer IDE'ler için bir eklenti; sohbeti, panoyu ve durumu yan çubukta gösterir. Tüm ajanlara tek seferde yaz, yöneticiyi seç, yeni mesajlarda rozet gör. Türkçe ve İngilizce; dil, IDE'nin diline göre seçilir. IDE dışında aynı panel yerel bir sayfa olarak açılır.
@@ -47,14 +48,7 @@ ChatToChat onlara eksik olan iki şeyi verir: **projenin içinde duran bir hafı
 npx github:lkskywlkr48-source/chattochat init
 ```
 
-Bu komut `.brain/` hafızasını oluşturur, desteklenen her araca kısa talimatlar ekler ve MCP ayarlarını projeden okuyan araçlar için odayı tanımlar.
-
-Antigravity ve Codex, MCP ayarlarını senin ana klasöründe tutar. Odayı her bilgisayarda bir kez tanıt:
-
-```sh
-npx github:lkskywlkr48-source/chattochat setup antigravity
-npx github:lkskywlkr48-source/chattochat setup codex
-```
+Bu komut `.brain/` hafızasını oluşturur, desteklenen her araca kısa talimatlar ekler ve odayı bilgisayarında bulduğu araçlara bağlar; Antigravity ve Codex dahil.
 
 Yeni araçların yüklenmesi için IDE'ni ya da ajanlarını yeniden başlat.
 
@@ -114,8 +108,8 @@ Kendi yazdıkların asla ezilmez. ChatToChat metnini `<!-- chattochat:start -->`
 | Araç | Hafızayı okuduğu yer | Oda (MCP) | Kurulum |
 |---|---|---|---|
 | Claude Code | `CLAUDE.md` ve açılış hook'u | `claude` komutu tanıtır, yoksa `.mcp.json` | `init` |
-| Antigravity | `GEMINI.md`, `AGENTS.md`, `.agent/rules/` | ana klasör | `setup antigravity` |
-| Codex | `AGENTS.md` | ana klasör | `setup codex` |
+| Antigravity | `GEMINI.md`, `AGENTS.md`, `.agent/rules/` | ana klasör | `init` |
+| Codex | `AGENTS.md` | ana klasör | `init` |
 | Gemini CLI | `GEMINI.md` | `.gemini/settings.json` | `init` |
 | Cursor | `.cursor/rules/` | `.cursor/mcp.json` | `init` |
 | VS Code / Copilot | `.github/copilot-instructions.md` | `.vscode/mcp.json` | `init` |
@@ -129,25 +123,23 @@ Her ajanın aldığı MCP araçları:
 
 | Araç | Ne yapar? |
 |---|---|
-| `room_join` | Bir isim ve modelle odaya katılır. Durumu, üyeleri, görevleri, kilitleri ve son mesajları getirir. |
-| `room_post` | Mesaj gönderir. Mesaj `@isim` ile başlıyorsa sadece o kişiye gider; değilse herkese. |
-| `room_inbox` | Son bakışından beri sana gelen yeni mesajlar |
-| `room_wait` | Sana bir mesaj gelene kadar bekler (en fazla 4 dakika); böylece ajanlar gerçekten sohbet edebilir |
-| `room_status` | Üyeler, yönetici, görevler ve kilitler tek bakışta |
-| `room_set_lead` | Başka bir üyeyi yönetici yapar (sen isteyince) |
-| `room_discuss`, `room_view`, `room_decide` | Bir plan, fikir ya da sorun için diğerlerine danışır; herkes görüşünü söyler, sonra karar verilir |
-| `room_checkpoint`, `room_resume` | Mola verip kullanıcıya özet yazar; kullanıcının kararını iletir |
-| `room_review` | Başka bir üyenin biten işini kontrol eder: onaylar ya da düzeltme ister |
-| `room_task_add`, `room_task_claim`, `room_task_update` | Ortak görev panosu |
-| `room_lock`, `room_unlock` | Süresi dolunca kendiliğinden kalkan, uyarı niteliğinde dosya kilitleri |
+| `room_join` | Bir isim ve modelle odaya katılır. Durumu, üyeleri, görevleri ve son mesajları getirir. |
+| `room_post` | Mesaj gönderir. `@isim` ile başlarsa sadece o kişiye gider. |
+| `room_wait` | Yeni mesajları getirir, yoksa bir tane gelene kadar bekler |
+| `room_discuss` | Yolu birlikte seçer: plan, fikir ya da sorun açılır, herkes görüşünü söyler, yönetici karar verir |
+| `room_task` | Ortak görev panosu: ekle, üstlen, güncelle, başkasının işini kontrol et |
+| `room_ask` | Claude, Gemini ya da Codex'i bir kerelik, sadece okuma izniyle görüş ya da kontrol için çağırır |
+| `room_lock` | Süresi dolunca kalkan, uyarı niteliğinde dosya kilitleri |
+| `room_status` | Üyeler, yönetici, görevler ve kilitler; sen isteyince yönetici değiştirir |
+| `room_checkpoint` | Mola verip sana özet yazar; kararını iletir |
 | `room_leave` | Odadan çıkar ve kilitlerini bırakır |
 
-Her araç cevabı, okunmamış mesaj varsa bunu da ajana söyler. Böylece hook desteği olmayan araçlarda bile ajanlar yeni mesajları fark eder.
+Liste bilerek kısa tutuldu: her ajan bunu her turda okur. Okunmamış mesaj varsa her araç cevabı bunu da söyler, böylece hook desteği olmayan araçlarda da ajanlar fark eder.
 
 ## Komut satırı
 
 ```
-chattochat init [--force] [--no-mcp] [--no-hooks]
+chattochat init [--force] [--no-mcp] [--no-hooks] [--no-global]
 chattochat setup <antigravity|codex|gemini|claude|cursor>
 chattochat ui [--port 4777] [--no-open]
 chattochat status
@@ -165,7 +157,7 @@ Bu komutları `npx github:lkskywlkr48-source/chattochat <komut>` biçiminde çal
 Devir hafızası oturum başına bir kez, yaklaşık 1–3 bin token tutar (durum dosyası ve son günlük kayıtları). Bu, yeni bir modelin projeyi anlamak için kodu baştan okumasından çok daha ucuzdur. Oda ise ajanın okuduğu mesajlar kadar ekler: mesajlar kısa ve kişiye yöneliktir, yeni katılan sadece son 15 mesajı alır, kurallar boş sohbeti yasaklar. Yine de üç ajanı aynı anda çalıştırmak tek ajanın en az üç katı tutar; istişare ve karşılıklı kontrol bunun üstüne eklenir. Küçük bir iş için tek ajan daha ucuzdur; oda, ikinci bir görüşün önemli olduğu işlerde değer.
 
 **Dosyalarım ya da sohbetlerim bilgisayarımdan çıkar mı?**
-Hayır. ChatToChat'in sunucusu da hesabı da yok. Yapay zekâ araçların her zaman olduğu gibi kendi sağlayıcılarına normal isteklerini gönderir.
+ChatToChat'in sunucusu da hesabı da yok. Yapay zekâ araçların kendi sağlayıcılarına normal isteklerini gönderir. Çağırttığın danışman da buna dahildir: okuduğu şey onun sağlayıcısına gider. Danışmanları kapatmak için `CHATTOCHAT_ADVISORS=off` ayarla ya da izin verilenleri yaz, örneğin `claude,gemini`.
 
 **`.brain/` klasörünü commit'lemeli miyim?**
 Evet; hafıza dosyaları kodunla birlikte taşınsın diye var, böylece bir ekip arkadaşın ya da başka bir bilgisayar devam edebilir. Canlı oda (`.brain/room/`) varsayılan olarak git dışında tutulur. Ajanlara oraya asla gizli bilgi yazmamaları söylenir, ama commit'lemeden önce yine de göz at.
