@@ -14,6 +14,7 @@ process.env.CHATTOCHAT_NO_CLAUDE_CLI = '1';
 
 process.env.CHATTOCHAT_ADVISORS = 'off';
 process.env.CHATTOCHAT_NO_GLOBAL = '1'; // never touch the real home folder
+process.env.CHATTOCHAT_CONFIG = path.join(os.tmpdir(), `chattochat-test-config-${process.pid}.json`); // nor the user's keys
 
 const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
 const BIN = path.join(ROOT, 'bin', 'chattochat.js');
@@ -593,4 +594,46 @@ test('a lone lead consults and gets checked through advisors, and the lead decid
   store.openDiscussion(dir, 'gemini', { kind: 'idea', topic: 'x', view: text });
   store.addView(dir, 'opus', { id: 2, stance: 'agree', view: text });
   assert.throws(() => store.decideDiscussion(dir, 'gemini', { id: 2, decision: text }), /the lead \(opus\) takes the final decision/);
+});
+
+test('API models: saved privately, called with the files asked for, never with secrets', async () => {
+  const http = await import('node:http');
+  const providers = await import('../src/providers.js');
+  const seen = [];
+  const server = http.createServer((req, res) => {
+    let body = ''; req.on('data', (c) => { body += c; });
+    req.on('end', () => {
+      seen.push({ url: req.url, auth: req.headers.authorization, body });
+      res.setHeader('content-type', 'application/json');
+      if (req.headers.authorization !== 'Bearer k-123') { res.statusCode = 401; return res.end(JSON.stringify({ error: { message: `bad key ${req.headers.authorization?.slice(7)}` } })); }
+      res.end(JSON.stringify(req.url.endsWith('/models') ? { data: [{ id: 'models/tiny-1' }] } : { choices: [{ message: { content: 'STANCE: agree\nThe plan holds because the cache is cleared on every change.' } }] }));
+    });
+  });
+  await new Promise((r) => server.listen(0, '127.0.0.1', r));
+  const baseUrl = `http://127.0.0.1:${server.address().port}/v1`;
+  const dir = tmpProject();
+  fs.writeFileSync(path.join(dir, 'app.js'), 'const visible = 1;\n');
+  fs.writeFileSync(path.join(dir, '.env'), 'TOKEN=hidden-value\n');
+  fs.symlinkSync('/etc/hosts', path.join(dir, 'link.txt'));
+  try {
+    assert.throws(() => providers.saveProvider('mine', { model: 'm', baseUrl: 'http://example.com/v1' }), /https/);
+    assert.deepEqual(await providers.listModels('mine', { key: 'k-123', baseUrl }), ['tiny-1']);
+    await assert.rejects(providers.listModels('mine', { key: 'wrong-key', baseUrl }), (e) => /401/.test(e.message) && !e.message.includes('wrong-key'));
+    providers.saveProvider('mine', { model: 'tiny-1', key: 'k-123', baseUrl });
+    assert.equal(fs.statSync(providers.configFile()).mode & 0o777, 0o600);
+    process.env.CHATTOCHAT_ADVISORS = 'mine';
+    const opus = mcpClient(dir);
+    try {
+      const text = 'A complete sentence with enough words to count.';
+      assert.match((await opus.tool('room_join', { project_dir: dir, name: 'opus', model: 'o' })).text, /room_ask \(mine\)/);
+      await opus.tool('room_discuss', { kind: 'plan', topic: 'cache', view: text, done_when: text });
+      const r = await opus.tool('room_ask', { who: 'mine', discussion: 1, files: ['app.js', '.env', 'link.txt', '../x'], role: 'review' });
+      assert.match(r.text, /Not sent: .*\.env \(looks like a secret\); link\.txt \(outside the project\)/);
+      for (let i = 0; i < 100 && !store.listDiscussions(dir)[0].views.length; i++) await new Promise((res) => setTimeout(res, 50));
+      assert.equal(store.listDiscussions(dir)[0].views[0].by, 'mine-advisor');
+      const sent = seen.at(-1).body;
+      assert.match(sent, /const visible = 1/); assert.doesNotMatch(sent, /hidden-value|localhost\b.*broadcasthost/);
+      assert.ok(!JSON.stringify(store.readMessages(dir)).includes('k-123'));
+    } finally { opus.close(); }
+  } finally { server.close(); process.env.CHATTOCHAT_ADVISORS = 'off'; fs.rmSync(providers.configFile(), { force: true }); }
 });

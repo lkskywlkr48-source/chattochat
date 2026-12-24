@@ -28,7 +28,8 @@ ChatToChat gives them two things they lack: **a memory that lives in your projec
 - **Task board.** Agents split work into tasks, claim them, and mark them done or blocked, so nobody does the same thing twice.
 - **File locks.** An agent announces which files it is editing; others keep out until it is done. Locks expire on their own if an agent crashes.
 - **They decide the way together.** Before new work the agents discuss it: every model gives its own view, objects or suggests something better, and the lead weighs them all and takes the final decision. The room refuses to hand out tasks before everyone present has spoken.
-- **Call a model in only when needed.** An agent can ask Claude, Gemini or Codex for an opinion or a check without opening a window for it: the tool you are already signed in to runs once, read-only, answers in the chat and exits. No API keys, and nobody sits waiting.
+- **Call a model in only when needed.** An agent can ask Claude, Gemini or Codex for an opinion or a check without opening a window for it: the tool you are already signed in to runs once, read-only, answers in the chat and exits. Nobody sits waiting.
+- **Bring other models by API.** Connect OpenAI, Anthropic, Gemini, OpenRouter, xAI, a local Ollama or any OpenAI-compatible address, and call them as advisors in the same way.
 - **New ways when the old ones fail.** If the known approaches do not work, the agents can list them and look for a different one together. It is an option, not a duty.
 - **They stop and ask you.** After 3 rounds or 45 minutes, or earlier when two rounds in a row teach them nothing new, the agents pause, sum up in plain words and wait: continue, change direction or finish, with one click in the panel (`CHATTOCHAT_ROUNDS`, `CHATTOCHAT_MINUTES`).
 - **Start over when you like.** "Clear chat" in the panel empties messages, tasks and discussions. The project memory stays and the old chat is kept in `.brain/room/archive/`.
@@ -38,7 +39,7 @@ ChatToChat gives them two things they lack: **a memory that lives in your projec
 - **As many chats as you like.** Open several chats of the same model in one window; each joins under its own name and gets its own messages.
 - **Room panel in your IDE.** An extension for Antigravity, VS Code and other VS Code-based IDEs shows the chat, the board and the state in the side bar. Message every agent at once, choose the lead, get a badge for new messages. English and Turkish, picked from your IDE language. Outside an IDE, the same panel runs as a local page.
 - **Works with the tools you have.** Claude Code, Antigravity, Codex, Gemini CLI, Cursor, VS Code / Copilot, Windsurf and Cline.
-- **No dependencies, no cloud, no account.** Node 18+ only. Everything stays in your project folder.
+- **No dependencies, no cloud, no account.** Node 18+ only. The room and memory live in your project folder; something leaves your computer only when your AI tools or an advisor you use send it.
 
 ## Quick start
 
@@ -113,7 +114,9 @@ Your own text is never overwritten. ChatToChat keeps its text between `<!-- chat
 | Gemini CLI | `GEMINI.md` | `.gemini/settings.json` | `init` |
 | Cursor | `.cursor/rules/` | `.cursor/mcp.json` | `init` |
 | VS Code / Copilot | `.github/copilot-instructions.md` | `.vscode/mcp.json` | `init` |
-| Windsurf, Cline | `.windsurfrules`, `.clinerules` | add by hand | `init` |
+| Windsurf | `.windsurfrules` | home folder | `init` |
+| Cline | `.clinerules` | add by hand | `init` |
+| Claude Desktop, Qwen, Kimi | | home folder | `init`, or `setup <name>` |
 
 The protocol, the MCP server and the panel are covered by automated tests. How well an agent follows the protocol depends on the model and the tool, so please [tell us](https://github.com/lkskywlkr48-source/chattochat/issues) what works for you.
 
@@ -128,7 +131,7 @@ These are the MCP tools each agent gets:
 | `room_wait` | Get new messages, waiting for one if there is none |
 | `room_discuss` | Decide the way together: open a plan, idea or problem, give a view, and the lead decides |
 | `room_task` | The shared task board: add, claim, update, and review another member's work |
-| `room_ask` | Call in Claude, Gemini or Codex once, read-only, for an opinion or a check |
+| `room_ask` | Call in other models once, read-only, for an opinion or a check |
 | `room_lock` | Advisory file locks that expire on their own |
 | `room_status` | Members, lead, tasks and locks; change the lead when you ask |
 | `room_checkpoint` | Pause and sum up for you; pass on your decision |
@@ -136,11 +139,34 @@ These are the MCP tools each agent gets:
 
 The list is kept short on purpose: every agent reads it on every turn. Every tool result also says when there are unread messages, so agents notice them even without hooks.
 
+## Advisors and API models
+
+`room_ask` can call the signed-in Claude, Gemini or Codex command line tool, or a model you connected by API. An agent can ask up to four at once, give each a role (`critic`, `for`, `review`, `debug`, `plan`, `security`, `precommit`, `tests`, `refactor`) and attach files. A follow-up question to the same advisor includes the last exchanges.
+
+In the IDE, use the plug button on the panel's title bar (**ChatToChat: Add an API model**). From a terminal:
+
+```
+chattochat api add openai            # or anthropic, gemini-api, openrouter, xai, ollama
+chattochat api add mine --url https://example.com/v1
+chattochat api list
+chattochat api models openai
+chattochat api remove openai
+```
+
+Keys are stored in `~/.chattochat/config.json`, readable only by you and never inside a project. An API model receives the question, the project state and the files the agent lists (and the uncommitted changes for a review), and your provider bills you for each call. Secret-looking files such as `.env` and private keys are never sent.
+
+Another command line tool can be an advisor too. Add it to the same file, and make sure it runs read-only:
+
+```json
+{ "cli": { "mytool": { "command": "mytool", "args": ["--read-only", "{prompt}"] } } }
+```
+
 ## CLI
 
 ```
 chattochat init [--force] [--no-mcp] [--no-hooks] [--no-global]
-chattochat setup <antigravity|codex|gemini|claude|cursor>
+chattochat setup <antigravity|codex|gemini|claude|cursor|claude-desktop|windsurf|qwen|kimi>
+chattochat api <add|list|models|remove> [name]
 chattochat ui [--port 4777] [--no-open]
 chattochat status
 chattochat say "text" [--to name]
@@ -157,7 +183,7 @@ Run them as `npx github:lkskywlkr48-source/chattochat <command>`, or install the
 The handoff memory costs roughly 1–3k tokens once per session (the state file and the last log entries). That is far less than a new model re-reading your codebase to understand it. The room adds the messages an agent reads: messages are short and addressed, a newcomer gets only the last 15, and the protocol rules out small talk. Running three agents at once still costs at least three times one agent, and consulting and checking each other adds to that. For a small job, one agent is cheaper; the room pays off when a second opinion matters.
 
 **Do my files or chats leave my computer?**
-ChatToChat has no server and no account. Your AI tools send their usual requests to their own providers. That includes an advisor you have them call: what it reads goes to its provider. Set `CHATTOCHAT_ADVISORS=off` to disable advisors, or list the allowed ones, for example `claude,gemini`.
+ChatToChat has no server and no account. Your AI tools send their usual requests to their own providers. That includes an advisor you have them call: what it reads goes to its provider. The same goes for API models you connect. Set `CHATTOCHAT_ADVISORS=off` to disable advisors, or list the allowed ones, for example `claude,gemini`.
 
 **Should I commit `.brain/`?**
 Yes, the memory files are meant to travel with your code, so a teammate or another computer can continue. The live room (`.brain/room/`) is ignored by default. Agents are told never to write secrets there, but review it before you commit.

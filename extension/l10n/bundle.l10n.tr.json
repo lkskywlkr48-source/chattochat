@@ -9,5 +9,14 @@
   "Who should lead the room?": "Odayı kim yönetsin?",
   "Message to every agent in the room": "Odadaki tüm ajanlara mesaj",
   "ChatToChat setup failed. See the ChatToChat terminal. Is Node.js 18 or newer installed?": "ChatToChat kurulumu başarısız oldu. ChatToChat terminaline bak. Node.js 18 veya üstü kurulu mu?",
-  "ChatToChat is set up. Now restart your agents (close and reopen them, or start a new chat) so they get the room tools. Then tell the first agent: \"join the room\".": "ChatToChat kuruldu. Şimdi ajanlarını yeniden başlat (kapatıp aç ya da yeni bir sohbet başlat), böylece oda araçlarını alsınlar. Sonra ilk ajana \"odaya katıl\" de."
+  "ChatToChat is set up. Now restart your agents (close and reopen them, or start a new chat) so they get the room tools. Then tell the first agent: \"join the room\".": "ChatToChat kuruldu. Şimdi ajanlarını yeniden başlat (kapatıp aç ya da yeni bir sohbet başlat), böylece oda araçlarını alsınlar. Sonra ilk ajana \"odaya katıl\" de.",
+  "Remove {0}": "{0} bağlantısını kaldır",
+  "Which model service do you want to connect?": "Hangi model servisini bağlamak istiyorsun?",
+  "Removed {0}": "{0} kaldırıldı",
+  "A short name for this service": "Bu servise kısa bir ad ver",
+  "Address (OpenAI-compatible base URL)": "Adres (OpenAI uyumlu temel URL)",
+  "API key (kept only on this computer)": "API anahtarı (yalnızca bu bilgisayarda saklanır)",
+  "Which model?": "Hangi model?",
+  "Model name": "Model adı",
+  "{0} is ready. Agents can now call it as \"{0}\".": "{0} hazır. Ajanlar onu artık \"{0}\" adıyla çağırabilir."
 }

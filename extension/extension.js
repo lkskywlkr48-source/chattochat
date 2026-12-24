@@ -19,8 +19,8 @@ async function loadCore() {
   if (!core) {
     const dir = path.join(ctx.extensionPath, 'lib', 'src');
     const load = (f) => import(pathToFileURL(path.join(dir, f)).href);
-    const [store, panel] = await Promise.all([load('store.js'), load('panel.js')]);
-    core = { store, panel };
+    const [store, panel, providers] = await Promise.all([load('store.js'), load('panel.js'), load('providers.js')]);
+    core = { store, panel, providers };
   }
   return core;
 }
@@ -253,6 +253,44 @@ async function messageAll() {
   catch (e) { vscode.window.showErrorMessage(e.message); }
 }
 
+/** Connect or remove an API model. The key goes straight to the home-folder config, never through the chat. */
+async function apiModels() {
+  const p = core.providers;
+  const t = (s, ...a) => vscode.l10n.t(s, ...a);
+  const have = p.providers();
+  const items = [
+    ...Object.entries(p.PRESETS).map(([id, x]) => ({ id, label: x.label, description: have.find((h) => h.name === id)?.model || '' })),
+    ...have.map((h) => ({ id: h.name, remove: true, label: t('Remove {0}', h.name), description: h.model })),
+  ];
+  const pick = await vscode.window.showQuickPick(items, { placeHolder: t('Which model service do you want to connect?') });
+  if (!pick) return;
+  try {
+    if (pick.remove) { p.removeProvider(pick.id); return vscode.window.showInformationMessage(t('Removed {0}', pick.id)); }
+    let name = pick.id, baseUrl = '', key = '';
+    if (name === 'custom') {
+      name = (await vscode.window.showInputBox({ prompt: t('A short name for this service'), ignoreFocusOut: true }))?.trim().toLowerCase();
+      if (!name) return;
+      baseUrl = await vscode.window.showInputBox({ prompt: t('Address (OpenAI-compatible base URL)'), placeHolder: 'https://…/v1', ignoreFocusOut: true });
+      if (!baseUrl) return;
+    }
+    if (!p.PRESETS[pick.id].noKey) {
+      key = await vscode.window.showInputBox({ prompt: t('API key (kept only on this computer)'), password: true, ignoreFocusOut: true });
+      if (key === undefined) return;
+    }
+    let models = [];
+    try { models = await p.listModels(name, { key, baseUrl }); }
+    catch (e) { if (/HTTP 40[13]/.test(e.message)) throw e; }
+    const model = models.length
+      ? await vscode.window.showQuickPick(models, { placeHolder: t('Which model?'), ignoreFocusOut: true })
+      : await vscode.window.showInputBox({ prompt: t('Model name'), ignoreFocusOut: true });
+    if (!model) return;
+    p.saveProvider(name, { model, key, baseUrl });
+    vscode.window.showInformationMessage(t('{0} is ready. Agents can now call it as "{0}".', name));
+  } catch (e) {
+    vscode.window.showErrorMessage(e.message);
+  }
+}
+
 async function activate(context) {
   ctx = context;
   await loadCore();
@@ -263,6 +301,7 @@ async function activate(context) {
     vscode.commands.registerCommand('chattochat.setup', setupWorkspace),
     vscode.commands.registerCommand('chattochat.say', messageAll),
     vscode.commands.registerCommand('chattochat.setLead', chooseLead),
+    vscode.commands.registerCommand('chattochat.apiModels', apiModels),
     room,
   );
   room.start();

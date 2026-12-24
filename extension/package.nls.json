@@ -3,5 +3,6 @@
   "view.room": "Room",
   "cmd.setup": "Set up this workspace",
   "cmd.say": "Message all agents",
-  "cmd.setLead": "Choose the lead"
+  "cmd.setLead": "Choose the lead",
+  "cmd.api": "Add an API model"
 }

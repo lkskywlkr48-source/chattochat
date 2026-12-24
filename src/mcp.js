@@ -8,7 +8,7 @@ import readline from 'node:readline';
 import * as store from './store.js';
 import { VERSION } from './version.js';
 import { hostPid } from './host.js';
-import { ask, available } from './advisor.js';
+import { ask, available, ROLES } from './advisor.js';
 
 const SUPPORTED = ['2025-06-18', '2025-03-26', '2024-11-05'];
 const sessions = []; // agents that joined through this process: { root, name, chat }
@@ -45,8 +45,9 @@ const TOOLS = [
     verdict: pick(['approve', 'changes'], 'review'), comment: str('review: what you checked and found.'),
   }, ['action']),
   tool('room_ask', 'Call in another model once, read-only, when you want an opinion or a check and it is not in the room. Cheaper than a member. The answer arrives as a message: room_wait for it.', {
-    who: pick(['gemini', 'claude', 'codex'], 'Which model.'), question: str('What you want to know, with file paths.'), discussion: num('Add its view to this discussion.'),
-    task: num('Let it check this finished task.'), critic: { type: 'boolean', description: 'Make it argue against.' },
+    who: str('Which advisor; room_join lists them. Several: "gemini,openai".'), question: str('What you want to know.'), discussion: num('Add its view to this discussion.'),
+    task: num('Let it check this finished task.'), role: pick(Object.keys(ROLES), 'A ready-made job. precommit reads your uncommitted changes.'),
+    files: { type: 'array', items: { type: 'string' }, description: 'Project files it must see (API models cannot open files).' },
   }, ['who']),
   tool('room_lock', 'Lock files before editing shared ones (and "cpu" before a heavy computation); release: true when done.', {
     paths: { type: 'array', items: { type: 'string' } }, minutes: num('default 30'), release: { type: 'boolean' },
@@ -289,9 +290,14 @@ const handlers = {
     return t.status === 'done' ? `Task #${t.id} is approved and done.` : `Task #${t.id} went back to ${t.owner} with your comments.`;
   },
   room_ask(a, s) {
-    const { name } = ask(s.root, s.name, a);
-    store.post(s.root, { from: s.name, broadcast: true, thread: 'ask', text: `Calling ${name}${a.discussion ? ` on discussion #${a.discussion}` : a.task ? ` to check task #${a.task}` : ''}.${a.question ? `\n${a.question}` : ''}` });
-    return `${name} is thinking. Call room_wait for its answer.`;
+    const whos = [...new Set(String(a.who ?? '').split(',').map((w) => w.trim()).filter(Boolean))].slice(0, 4);
+    if (!whos.length) throw new Error(`say who: ${available().join(', ') || 'no advisor is available'}`);
+    const out = whos.map((who) => {
+      const { name, skipped, api } = ask(s.root, s.name, { ...a, who });
+      store.post(s.root, { from: s.name, broadcast: true, thread: 'ask', text: `Calling ${name}${a.discussion ? ` on discussion #${a.discussion}` : a.task ? ` to check task #${a.task}` : ''}.${a.files?.length && api ? ` Sending it: ${a.files.join(', ')}.` : ''}${a.question ? `\n${a.question}` : ''}` });
+      return `${name} is thinking.${skipped.length ? ` Not sent: ${skipped.join('; ')}.` : ''}`;
+    });
+    return `${out.join('\n')} Call room_wait for the answer.`;
   },
   room_lock(a, s) {
     const r = store.lockPaths(s.root, s.name, a.paths, a.minutes);

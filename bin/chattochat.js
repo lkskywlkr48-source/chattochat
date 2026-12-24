@@ -18,6 +18,9 @@ usage: chattochat <command>
                      gemini, claude, cursor
   ui [--port 4777] [--no-open]
                      open the room panel in your browser
+  api add <name> [--model m] [--url u]   connect a model by API key (asked, not typed on the line)
+                     names: openai, anthropic, gemini-api, openrouter, xai, ollama, or your own
+  api list | api models <name> | api remove <name>
   status             print members, tasks, locks and the project state
   say "text" [--to name]
                      post to the room as the user
@@ -25,6 +28,16 @@ usage: chattochat <command>
   mcp                run the MCP server (your AI clients start this themselves)
   version
 `;
+
+async function askLine(question, hidden = false) {
+  const readline = await import('node:readline');
+  const rl = readline.createInterface({ input: process.stdin, output: process.stdout, terminal: Boolean(process.stdin.isTTY) });
+  return new Promise((resolve) => {
+    rl.question(question, (answer) => { rl.close(); if (hidden) process.stdout.write('\n'); resolve(answer.trim()); });
+    if (hidden) rl._writeToOutput = () => {}; // do not echo the key
+  });
+}
+const askHidden = (q) => askLine(q, true);
 
 async function main() {
   switch (cmd) {
@@ -35,6 +48,26 @@ async function main() {
     case 'setup': {
       const { setup } = await import('../src/init.js');
       return setup(rest.find((a) => !a.startsWith('-')), { force: flag('--force') });
+    }
+    case 'api': {
+      const p = await import('../src/providers.js');
+      const [sub, name] = rest;
+      if (sub === 'list') return console.log(p.providers().map((x) => `${x.name}  ${x.model}`).join('\n') || 'no API models yet: chattochat api add <name>');
+      if (sub === 'remove') return console.log(p.removeProvider(name) ? `removed ${name}` : `no such provider: ${name}`);
+      if (sub === 'models') return console.log((await p.listModels(name)).join('\n'));
+      if (sub !== 'add' || !name) throw new Error('usage: chattochat api <add|list|models|remove> [name]');
+      const preset = p.PRESETS[name] ?? p.PRESETS.custom;
+      const baseUrl = opt('--url', '');
+      const key = preset.noKey || (preset.keyEnv && process.env[preset.keyEnv]) ? '' : await askHidden(`API key for ${name} (hidden, Enter if none): `);
+      let model = opt('--model', '');
+      if (!model) {
+        const models = await p.listModels(name, { key, baseUrl });
+        console.log(models.join('\n'));
+        model = await askLine('Model to use: ');
+      }
+      p.saveProvider(name, { model, key, baseUrl });
+      process.stdin.destroy(); // a piped stdin would keep the process open
+      return console.log(`saved ${name} (${model}) in ${p.configFile()}`);
     }
     case 'hook': {
       const { runHook } = await import('../src/hook.js');

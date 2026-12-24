@@ -70,6 +70,12 @@
         "command": "chattochat.setLead",
         "title": "%cmd.setLead%",
         "category": "ChatToChat"
+      },
+      {
+        "command": "chattochat.apiModels",
+        "title": "%cmd.api%",
+        "category": "ChatToChat",
+        "icon": "$(plug)"
       }
     ],
     "menus": {
@@ -88,6 +94,11 @@
           "command": "chattochat.setup",
           "when": "view == chattochat.room",
           "group": "1_room@2"
+        },
+        {
+          "command": "chattochat.apiModels",
+          "when": "view == chattochat.room",
+          "group": "navigation"
         }
       ]
     }

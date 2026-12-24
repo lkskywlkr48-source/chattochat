@@ -236,6 +236,9 @@ export function init({ cwd = process.cwd(), force = false, mcp = true, hooks = t
     if (has('.gemini', 'antigravity')) setup('antigravity', { force });
     if (has('.gemini', 'config')) addJsonServer(path.join(os.homedir(), '.gemini', 'config', 'mcp_config.json'), 'mcpServers', '~/.gemini/config/mcp_config.json (Antigravity CLI)', mcpEntry(), force);
     if (has('.codex')) setup('codex', { force });
+    for (const name of ['claude-desktop', 'windsurf', 'qwen', 'kimi']) {
+      if (has(...homeClient(name).slice(1, -1))) setup(name, { force });
+    }
   }
 
   console.log(`
@@ -246,6 +249,18 @@ Next:
 }
 
 // ---------- global client setup ----------
+
+/** [label, ...path under the home folder] of a client's MCP settings. */
+function homeClient(name) {
+  const desktop = process.platform === 'darwin' ? ['Library', 'Application Support', 'Claude']
+    : process.platform === 'win32' ? ['AppData', 'Roaming', 'Claude'] : ['.config', 'Claude'];
+  return {
+    'claude-desktop': ['Claude desktop app', ...desktop, 'claude_desktop_config.json'],
+    windsurf: ['Windsurf', '.codeium', 'windsurf', 'mcp_config.json'],
+    qwen: ['Qwen Code', '.qwen', 'settings.json'],
+    kimi: ['Kimi', '.kimi', 'mcp.json'],
+  }[name];
+}
 
 export function setup(client, { force = false } = {}) {
   const home = os.homedir();
@@ -264,6 +279,10 @@ export function setup(client, { force = false } = {}) {
       catch { return warn(`could not run the claude CLI. Run this yourself:\n    claude ${args.map((a) => (/\s/.test(a) ? JSON.stringify(a) : a)).join(' ')}`); }
     }
     case 'cursor': return addJsonServer(path.join(home, '.cursor', 'mcp.json'), 'mcpServers', '~/.cursor/mcp.json (Cursor)', cmd, force);
+    case 'claude-desktop': case 'windsurf': case 'qwen': case 'kimi': {
+      const [label, ...p] = homeClient(client);
+      return addJsonServer(path.join(home, ...p), 'mcpServers', `${label} (~/${p.join('/')})`, cmd, force);
+    }
     case 'codex': {
       const file = path.join(home, '.codex', 'config.toml');
       if (!fs.existsSync(path.dirname(file))) return warn(`Codex config folder not found (${path.dirname(file)})`);
@@ -275,6 +294,6 @@ export function setup(client, { force = false } = {}) {
       return ok(`${file}: registered the chattochat MCP server`);
     }
     default:
-      throw new Error('usage: chattochat setup <antigravity|codex|gemini|claude|cursor>');
+      throw new Error('usage: chattochat setup <antigravity|codex|gemini|claude|cursor|claude-desktop|windsurf|qwen|kimi>');
   }
 }

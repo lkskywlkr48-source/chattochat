@@ -22,6 +22,9 @@ First version.
 - Any number of chats per IDE window: chats that share one MCP connection (Antigravity) keep separate identities, messages and hooks, and a name in use cannot be taken by another chat.
 - Advisors (`room_ask`): call Claude, Gemini or Codex once, read-only, through the signed-in command line tool. Their views and reviews count like a member's.
 - The lead takes the final decision after hearing everyone; bringing a new idea is no longer compulsory.
+- API models as advisors (`chattochat api`, or the plug button in the panel): OpenAI, Anthropic, Gemini, OpenRouter, xAI, Ollama or any OpenAI-compatible address. Keys stay in `~/.chattochat/config.json`; secret files are never sent.
+- `room_ask` can ask up to four advisors at once, with roles (review, debug, plan, security and more), attached files and follow-up history. Other read-only command line tools can be added as advisors.
+- `setup` also covers Claude Desktop, Windsurf, Qwen and Kimi.
 - Fewer, shorter room tools and a shorter protocol, to use fewer tokens.
 - `init` also connects Antigravity and Codex when they are installed (`--no-global` to skip).
 - The chat shows these steps with tags, in English and Turkish.

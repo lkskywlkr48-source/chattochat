@@ -28,7 +28,8 @@ ChatToChat onlara eksik olan iki şeyi verir: **projenin içinde duran bir hafı
 - **Görev panosu.** Ajanlar işi görevlere böler, üstlenir, bitti ya da takıldı diye işaretler. Kimse aynı işi iki kez yapmaz.
 - **Dosya kilitleri.** Bir ajan hangi dosyaları düzenlediğini duyurur, diğerleri o bitene kadar dokunmaz. Ajan çökerse kilit kendiliğinden düşer.
 - **Yolu birlikte seçerler.** Yeni işe başlamadan ajanlar tartışır: her model kendi görüşünü söyler, itiraz eder ya da daha iyisini önerir; yönetici hepsini tartıp son kararı verir. Odadaki herkes konuşmadan görev dağıtılamaz.
-- **Modeli gerektiğinde çağır.** Bir ajan, ayrı pencere açmadan Claude, Gemini ya da Codex'ten görüş veya kontrol isteyebilir: zaten giriş yaptığın araç sadece okuma izniyle bir kez çalışır, sohbete cevabını yazar ve kapanır. API anahtarı gerekmez, boşta bekleyen olmaz.
+- **Modeli gerektiğinde çağır.** Bir ajan, ayrı pencere açmadan Claude, Gemini ya da Codex'ten görüş veya kontrol isteyebilir: zaten giriş yaptığın araç sadece okuma izniyle bir kez çalışır, sohbete cevabını yazar ve kapanır. Boşta bekleyen olmaz.
+- **API ile başka modeller bağla.** OpenAI, Anthropic, Gemini, OpenRouter, xAI, bilgisayarındaki Ollama ya da OpenAI uyumlu herhangi bir adresi bağla; aynı şekilde danışman olarak çağrılırlar.
 - **Eski yollar tutmazsa yenisini ararlar.** Bilinen yöntemler işe yaramıyorsa ajanlar onları listeleyip birlikte farklı bir yol arayabilir. Bu bir zorunluluk değil, bir seçenek.
 - **Durup sana sorarlar.** 3 tur ya da 45 dakika sonra, üst üste iki tur yeni bir şey öğretmezse daha da erken, ajanlar mola verir, sade bir özet yazar ve bekler: panelden tek tıkla devam et, yön değiştir ya da bitir (`CHATTOCHAT_ROUNDS`, `CHATTOCHAT_MINUTES`).
 - **İstediğinde sıfırdan başla.** Paneldeki "Sohbeti temizle" mesajları, görevleri ve tartışmaları temizler. Proje hafızası kalır, eski sohbet `.brain/room/archive/` içinde saklanır.
@@ -38,7 +39,7 @@ ChatToChat onlara eksik olan iki şeyi verir: **projenin içinde duran bir hafı
 - **İstediğin kadar sohbet.** Aynı pencerede aynı modelden birkaç sohbet aç; her biri kendi adıyla katılır ve kendi mesajlarını alır.
 - **Oda paneli IDE'nin içinde.** Antigravity, VS Code ve VS Code tabanlı diğer IDE'ler için bir eklenti; sohbeti, panoyu ve durumu yan çubukta gösterir. Tüm ajanlara tek seferde yaz, yöneticiyi seç, yeni mesajlarda rozet gör. Türkçe ve İngilizce; dil, IDE'nin diline göre seçilir. IDE dışında aynı panel yerel bir sayfa olarak açılır.
 - **Kullandığın araçlarla çalışır.** Claude Code, Antigravity, Codex, Gemini CLI, Cursor, VS Code / Copilot, Windsurf ve Cline.
-- **Bağımlılık yok, bulut yok, hesap yok.** Sadece Node 18 veya üstü gerekir. Her şey proje klasöründe kalır.
+- **Bağımlılık yok, bulut yok, hesap yok.** Sadece Node 18 veya üstü gerekir. Oda ve hafıza proje klasöründe durur; bilgisayarından bir şey ancak yapay zekâ araçların ya da kullandığın danışman gönderirse çıkar.
 
 ## Hızlı başlangıç
 
@@ -113,7 +114,9 @@ Kendi yazdıkların asla ezilmez. ChatToChat metnini `<!-- chattochat:start -->`
 | Gemini CLI | `GEMINI.md` | `.gemini/settings.json` | `init` |
 | Cursor | `.cursor/rules/` | `.cursor/mcp.json` | `init` |
 | VS Code / Copilot | `.github/copilot-instructions.md` | `.vscode/mcp.json` | `init` |
-| Windsurf, Cline | `.windsurfrules`, `.clinerules` | elle eklenir | `init` |
+| Windsurf | `.windsurfrules` | ana klasör | `init` |
+| Cline | `.clinerules` | elle eklenir | `init` |
+| Claude Desktop, Qwen, Kimi | | ana klasör | `init` ya da `setup <ad>` |
 
 Kurallar, MCP sunucusu ve panel otomatik testlerle denetleniyor. Bir ajanın kurallara ne kadar uyduğu ise modele ve araca bağlı. Senin için neyin çalıştığını [bize yaz](https://github.com/lkskywlkr48-source/chattochat/issues).
 
@@ -128,7 +131,7 @@ Her ajanın aldığı MCP araçları:
 | `room_wait` | Yeni mesajları getirir, yoksa bir tane gelene kadar bekler |
 | `room_discuss` | Yolu birlikte seçer: plan, fikir ya da sorun açılır, herkes görüşünü söyler, yönetici karar verir |
 | `room_task` | Ortak görev panosu: ekle, üstlen, güncelle, başkasının işini kontrol et |
-| `room_ask` | Claude, Gemini ya da Codex'i bir kerelik, sadece okuma izniyle görüş ya da kontrol için çağırır |
+| `room_ask` | Başka modelleri bir kerelik, sadece okuma izniyle görüş ya da kontrol için çağırır |
 | `room_lock` | Süresi dolunca kalkan, uyarı niteliğinde dosya kilitleri |
 | `room_status` | Üyeler, yönetici, görevler ve kilitler; sen isteyince yönetici değiştirir |
 | `room_checkpoint` | Mola verip sana özet yazar; kararını iletir |
@@ -136,11 +139,34 @@ Her ajanın aldığı MCP araçları:
 
 Liste bilerek kısa tutuldu: her ajan bunu her turda okur. Okunmamış mesaj varsa her araç cevabı bunu da söyler, böylece hook desteği olmayan araçlarda da ajanlar fark eder.
 
+## Danışmanlar ve API modelleri
+
+`room_ask`, giriş yaptığın Claude, Gemini ya da Codex komut satırı aracını veya API ile bağladığın bir modeli çağırır. Bir ajan aynı anda dört danışmana sorabilir, her soruya bir rol verebilir (`critic`, `for`, `review`, `debug`, `plan`, `security`, `precommit`, `tests`, `refactor`) ve dosya ekleyebilir. Aynı danışmana sorulan devam sorusu son konuşmaları da taşır.
+
+IDE'de panelin başlık çubuğundaki fiş düğmesine bas (**ChatToChat: API modeli bağla**). Terminalden:
+
+```
+chattochat api add openai            # ya da anthropic, gemini-api, openrouter, xai, ollama
+chattochat api add benimki --url https://ornek.com/v1
+chattochat api list
+chattochat api models openai
+chattochat api remove openai
+```
+
+Anahtarlar `~/.chattochat/config.json` dosyasında durur; sadece sen okuyabilirsin ve hiçbir zaman proje içine yazılmaz. API modeline soru, proje durumu ve ajanın belirttiği dosyalar (kontrol isteğinde henüz commit'lenmemiş değişiklikler de) gider; her çağrıyı sağlayıcın ücretlendirir. `.env` ve özel anahtar gibi gizli görünen dosyalar asla gönderilmez.
+
+Başka bir komut satırı aracı da danışman olabilir. Aynı dosyaya ekle ve sadece okuma modunda çalıştığından emin ol:
+
+```json
+{ "cli": { "aracim": { "command": "aracim", "args": ["--read-only", "{prompt}"] } } }
+```
+
 ## Komut satırı
 
 ```
 chattochat init [--force] [--no-mcp] [--no-hooks] [--no-global]
-chattochat setup <antigravity|codex|gemini|claude|cursor>
+chattochat setup <antigravity|codex|gemini|claude|cursor|claude-desktop|windsurf|qwen|kimi>
+chattochat api <add|list|models|remove> [isim]
 chattochat ui [--port 4777] [--no-open]
 chattochat status
 chattochat say "metin" [--to isim]
@@ -157,7 +183,7 @@ Bu komutları `npx github:lkskywlkr48-source/chattochat <komut>` biçiminde çal
 Devir hafızası oturum başına bir kez, yaklaşık 1–3 bin token tutar (durum dosyası ve son günlük kayıtları). Bu, yeni bir modelin projeyi anlamak için kodu baştan okumasından çok daha ucuzdur. Oda ise ajanın okuduğu mesajlar kadar ekler: mesajlar kısa ve kişiye yöneliktir, yeni katılan sadece son 15 mesajı alır, kurallar boş sohbeti yasaklar. Yine de üç ajanı aynı anda çalıştırmak tek ajanın en az üç katı tutar; istişare ve karşılıklı kontrol bunun üstüne eklenir. Küçük bir iş için tek ajan daha ucuzdur; oda, ikinci bir görüşün önemli olduğu işlerde değer.
 
 **Dosyalarım ya da sohbetlerim bilgisayarımdan çıkar mı?**
-ChatToChat'in sunucusu da hesabı da yok. Yapay zekâ araçların kendi sağlayıcılarına normal isteklerini gönderir. Çağırttığın danışman da buna dahildir: okuduğu şey onun sağlayıcısına gider. Danışmanları kapatmak için `CHATTOCHAT_ADVISORS=off` ayarla ya da izin verilenleri yaz, örneğin `claude,gemini`.
+ChatToChat'in sunucusu da hesabı da yok. Yapay zekâ araçların kendi sağlayıcılarına normal isteklerini gönderir. Çağırttığın danışman da buna dahildir: okuduğu şey onun sağlayıcısına gider. Bağladığın API modelleri için de aynısı geçerli. Danışmanları kapatmak için `CHATTOCHAT_ADVISORS=off` ayarla ya da izin verilenleri yaz, örneğin `claude,gemini`.
 
 **`.brain/` klasörünü commit'lemeli miyim?**
 Evet; hafıza dosyaları kodunla birlikte taşınsın diye var, böylece bir ekip arkadaşın ya da başka bir bilgisayar devam edebilir. Canlı oda (`.brain/room/`) varsayılan olarak git dışında tutulur. Ajanlara oraya asla gizli bilgi yazmamaları söylenir, ama commit'lemeden önce yine de göz at.
