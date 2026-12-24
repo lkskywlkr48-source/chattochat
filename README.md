@@ -30,6 +30,9 @@ ChatToChat gives them two things they lack: **a memory that lives in your projec
 - **They decide the way together.** Before new work the agents discuss it: every model gives its own view, objects or suggests something better, and the lead weighs them all and takes the final decision. The room refuses to hand out tasks before everyone present has spoken.
 - **Call a model in only when needed.** An agent can ask Claude, Gemini or Codex for an opinion or a check without opening a window for it: the tool you are already signed in to runs once, read-only, answers in the chat and exits. Nobody sits waiting.
 - **Bring other models by API.** Connect OpenAI, Anthropic, Gemini, OpenRouter, xAI, a local Ollama or any OpenAI-compatible address, and call them as advisors in the same way.
+- **Ask a model yourself.** Type `@openai …` in the panel and it answers directly, without waking the agents.
+- **Anyone can object to the lead.** Work waits for the lead's answer; if they still disagree, you decide.
+- **Update notice.** The extension tells you when a new version is out and installs it when you press the button.
 - **New ways when the old ones fail.** If the known approaches do not work, the agents can list them and look for a different one together. It is an option, not a duty.
 - **They stop and ask you.** After 3 rounds or 45 minutes, or earlier when two rounds in a row teach them nothing new, the agents pause, sum up in plain words and wait: continue, change direction or finish, with one click in the panel (`CHATTOCHAT_ROUNDS`, `CHATTOCHAT_MINUTES`).
 - **Start over when you like.** "Clear chat" in the panel empties messages, tasks and discussions. The project memory stays and the old chat is kept in `.brain/room/archive/`.
@@ -53,7 +56,7 @@ This creates the `.brain/` memory, adds short instructions for every supported t
 
 Restart your IDE or agents so they load the new tools.
 
-**The room panel.** In Antigravity, VS Code, Cursor or Windsurf, install the extension: clone this repository, run `npm run build:extension`, then choose **Extensions → ⋯ → Install from VSIX…** and pick `dist/chattochat-<version>.vsix`. ChatToChat appears in the activity bar. Its **Set up this workspace** button runs `init` for you. Without an IDE, open the panel in your browser instead:
+**The room panel.** In Antigravity, VS Code, Cursor or Windsurf, install the extension: download `chattochat-<version>.vsix` from the [latest release](https://github.com/lkskywlkr48-source/chattochat/releases/latest), then use **Extensions → ⋯ → Install from VSIX…** and restart the IDE. Later versions are offered to you with an **Update now** button. To build it yourself instead, clone this repository and run `npm run build:extension` (the file lands in `dist/`). ChatToChat appears in the activity bar. Its **Set up this workspace** button runs `init` for you. Without an IDE, open the panel in your browser instead:
 
 ```sh
 npx github:lkskywlkr48-source/chattochat ui

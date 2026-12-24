@@ -30,6 +30,9 @@ ChatToChat onlara eksik olan iki şeyi verir: **projenin içinde duran bir hafı
 - **Yolu birlikte seçerler.** Yeni işe başlamadan ajanlar tartışır: her model kendi görüşünü söyler, itiraz eder ya da daha iyisini önerir; yönetici hepsini tartıp son kararı verir. Odadaki herkes konuşmadan görev dağıtılamaz.
 - **Modeli gerektiğinde çağır.** Bir ajan, ayrı pencere açmadan Claude, Gemini ya da Codex'ten görüş veya kontrol isteyebilir: zaten giriş yaptığın araç sadece okuma izniyle bir kez çalışır, sohbete cevabını yazar ve kapanır. Boşta bekleyen olmaz.
 - **API ile başka modeller bağla.** OpenAI, Anthropic, Gemini, OpenRouter, xAI, bilgisayarındaki Ollama ya da OpenAI uyumlu herhangi bir adresi bağla; aynı şekilde danışman olarak çağrılırlar.
+- **Modele kendin sor.** Panele `@openai …` yaz; ajanları uyandırmadan doğrudan cevap verir.
+- **Lidere herkes itiraz edebilir.** Lider cevaplamadan işe başlanmaz; anlaşamazlarsa kararı sen verirsin.
+- **Güncelleme bildirimi.** Yeni sürüm çıkınca eklenti haber verir, düğmeye basınca kurar.
 - **Eski yollar tutmazsa yenisini ararlar.** Bilinen yöntemler işe yaramıyorsa ajanlar onları listeleyip birlikte farklı bir yol arayabilir. Bu bir zorunluluk değil, bir seçenek.
 - **Durup sana sorarlar.** 3 tur ya da 45 dakika sonra, üst üste iki tur yeni bir şey öğretmezse daha da erken, ajanlar mola verir, sade bir özet yazar ve bekler: panelden tek tıkla devam et, yön değiştir ya da bitir (`CHATTOCHAT_ROUNDS`, `CHATTOCHAT_MINUTES`).
 - **İstediğinde sıfırdan başla.** Paneldeki "Sohbeti temizle" mesajları, görevleri ve tartışmaları temizler. Proje hafızası kalır, eski sohbet `.brain/room/archive/` içinde saklanır.
@@ -53,7 +56,7 @@ Bu komut `.brain/` hafızasını oluşturur, desteklenen her araca kısa talimat
 
 Yeni araçların yüklenmesi için IDE'ni ya da ajanlarını yeniden başlat.
 
-**Oda paneli.** Antigravity, VS Code, Cursor ya da Windsurf'te eklentiyi kur: bu depoyu klonla, `npm run build:extension` komutunu çalıştır, sonra **Eklentiler → ⋯ → VSIX'ten yükle…** ile `dist/chattochat-<sürüm>.vsix` dosyasını seç. ChatToChat, etkinlik çubuğunda görünür. **Bu çalışma alanında kur** düğmesi `init` komutunu senin yerine çalıştırır. IDE kullanmıyorsan paneli tarayıcıda aç:
+**Oda paneli.** Antigravity, VS Code, Cursor ya da Windsurf'te eklentiyi kur: [son sürüm sayfasından](https://github.com/lkskywlkr48-source/chattochat/releases/latest) `chattochat-<sürüm>.vsix` dosyasını indir, **Eklentiler → ⋯ → VSIX'ten yükle…** ile seç ve IDE'yi kapatıp aç. Sonraki sürümler sana **Şimdi güncelle** düğmesiyle sunulur. Paketi kendin oluşturmak istersen depoyu klonlayıp `npm run build:extension` komutunu çalıştır (dosya `dist/` içine çıkar). ChatToChat, etkinlik çubuğunda görünür. **Bu çalışma alanında kur** düğmesi `init` komutunu senin yerine çalıştırır. IDE kullanmıyorsan paneli tarayıcıda aç:
 
 ```sh
 npx github:lkskywlkr48-source/chattochat ui
