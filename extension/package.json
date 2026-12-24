@@ -2,7 +2,7 @@
   "name": "chattochat",
   "displayName": "ChatToChat",
   "description": "%description%",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "publisher": "chattochat",
   "license": "MIT",
   "repository": {
@@ -36,6 +36,17 @@
   "main": "./extension.js",
   "l10n": "./l10n",
   "contributes": {
+    "configuration": {
+      "title": "ChatToChat",
+      "properties": {
+        "chattochat.checkForUpdates": {
+          "type": "boolean",
+          "default": true,
+          "scope": "application",
+          "description": "%config.updates%"
+        }
+      }
+    },
     "viewsContainers": {
       "activitybar": [
         {

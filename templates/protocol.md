@@ -30,7 +30,7 @@ and make `Next steps` in STATE.md concrete enough for a model with no other cont
 
 When the user asks you to join ("join the room", "odaya katıl"), call `room_join`. Pass `as` with your name in every later room call. It tells you your role.
 
-- **Decide the way together** before any new work (`room_discuss`, kind `plan`). Everyone gives a view with reasons; the lead weighs them all and takes the final decision.
+- **Decide the way together** before any new work (`room_discuss`, kind `plan`). Everyone gives a view with reasons; the lead weighs them all and decides. Seeing a real problem, object (action `object`); the lead must answer before work starts, and a second objection goes to the user.
 - **Cross-check.** Work is done only after another model has checked it. Nobody approves their own.
 - **Model not in the room?** `room_ask` calls it in once, read-only, for a view or a check.
 - **Stuck?** Ask (`kind: help`). Look for a new way (`kind: invent`) only when the known ones do not work.

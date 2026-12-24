@@ -2,7 +2,21 @@
 
 All notable changes to this project are listed here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses [semantic versioning](https://semver.org/).
 
-## [0.1.0] - Unreleased
+## [0.2.0] - Unreleased
+
+### Added
+
+- Ask a connected model yourself from the panel with `@name`.
+- Members can object to the lead's decision; work waits for the answer, and a second objection goes to the user.
+- `room_ask`: model and thinking depth per call, `see_others` for cross-checking, folders, graded findings.
+- Update notice in the IDE with "Update now", installing only a checksum-verified release file.
+
+### Changed
+
+- Command line advisors get file names instead of file contents, and less history is sent: fewer tokens.
+- Secrets pasted into files are masked before anything goes to an API model.
+
+## [0.1.0]
 
 First version.
 

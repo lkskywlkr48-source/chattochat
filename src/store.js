@@ -107,7 +107,7 @@ export function messagesSize(root) {
   try { return fs.statSync(f(root, 'messages.jsonl')).size; } catch { return 0; }
 }
 
-export function post(root, { from, to, text, thread, broadcast = false }) {
+export function post(root, { from, to, text, thread, broadcast = false, exact = false }) {
   const sender = from === 'user' ? 'user' : normalizeName(from);
   const body = String(text ?? '').trim();
   if (!body) throw new Error('empty message');
@@ -116,7 +116,7 @@ export function post(root, { from, to, text, thread, broadcast = false }) {
   recipients = recipients.map((r) => String(r).replace(/^@/, '').toLowerCase()).filter(Boolean);
   // Chat convention: a message that *starts* with @name(s) is addressed to them;
   // a mention in the middle of a broadcast only highlights the name.
-  const lead = body.match(/^(?:@[a-z0-9][a-z0-9_-]{0,31}[\s,:]*)+/i);
+  const lead = !exact && body.match(/^(?:@[a-z0-9][a-z0-9_-]{0,31}[\s,:]*)+/i);
   if (lead) for (const m of lead[0].matchAll(/@([a-z0-9][a-z0-9_-]{0,31})/gi)) recipients.push(m[1].toLowerCase());
   recipients = [...new Set(recipients)].filter((r) => r !== sender);
   if (broadcast || !recipients.length) recipients = ['all'];
@@ -352,6 +352,8 @@ export function claimTask(root, rawName, id) {
     if (!task) throw new Error(`no task #${id}`);
     if (task.status === 'done') throw new Error(`task #${id} is already done`);
     checkRun(root);
+    const plan = listDiscussions(root).find((d) => d.id === task.discussion);
+    if (plan) checkObjections(plan);
     if (task.status === 'review') throw new Error(`task #${id} is waiting for review; use room_task (action review)`);
     if (task.owner && task.owner !== name && task.status === 'claimed') throw new Error(`task #${id} is already claimed by ${task.owner}`);
     Object.assign(task, { owner: name, status: 'claimed', updated: new Date().toISOString() });
@@ -482,6 +484,7 @@ function checkPlan(root, tasks, id) {
   const d = listDiscussions(root).find((x) => x.id === Number(id));
   if (!d) throw new Error(`no discussion #${id}. ${how}`);
   if (d.status !== 'decided') throw new Error(`discussion #${id} is still open: hear everyone and close it with room_discuss (action decide) first`);
+  checkObjections(d);
   const used = tasks.filter((t) => t.discussion === d.id);
   if (used.length && used.every((t) => t.status === 'done')) throw new Error(`all work from discussion #${id} is finished; new work needs a new discussion. ${how}`);
 }
@@ -512,6 +515,68 @@ export function reviewTask(root, by, { id, verdict, comment }) {
   });
 }
 
+// ---------- objecting to the lead's decision ----------
+
+const unanswered = (d) => (d.objections ?? []).filter((o) => !o.answer);
+
+function checkObjections(d) {
+  const open = unanswered(d);
+  if (open.length) throw new Error(`${open.map((o) => o.by).join(', ')} objected to the decision on discussion #${d.id}. No work from it until the lead answers with room_discuss (action answer).`);
+}
+
+/**
+ * The lead does not have the last word unchallenged: a member who sees a real
+ * problem objects once. Objecting again after the answer hands it to the user.
+ */
+export function object(root, by, { id, view }) {
+  const name = normalizeName(by);
+  const text = substance(view, 'your objection (what breaks, and what you would do instead)');
+  return withLock(root, () => {
+    checkRun(root);
+    const list = listDiscussions(root);
+    const d = list.find((x) => x.id === Number(id));
+    if (!d) throw new Error(`no discussion #${id}`);
+    if (d.status !== 'decided') throw new Error(`discussion #${id} is still open: give your view (action view)`);
+    if (d.decidedBy === name) throw new Error('you took this decision; change it by answering an objection');
+    const tasks = listTasks(root).filter((t) => t.discussion === d.id);
+    if (tasks.length && tasks.every((t) => t.status === 'done')) throw new Error(`the work from discussion #${id} is finished; open a new discussion`);
+    const mine = (d.objections ?? []).filter((o) => o.by === name);
+    if (mine.some((o) => !o.answer)) throw new Error('your objection is not answered yet. Call room_wait');
+    if (mine.length > 1 || mine[0]?.escalated) throw new Error('this already went to the user; follow their answer');
+    if (mine.length) {
+      mine[0].escalated = true;
+      writeJSON(f(root, 'discussions.json'), list);
+      const run = getRun(root);
+      writeJSON(f(root, 'run.json'), { ...run, n: run.n + 1, state: 'paused', paused: new Date().toISOString() });
+      const short = (s) => s.replace(/\s+/g, ' ').slice(0, 300);
+      return { escalated: true, n: run.n + 1, id: d.id, text: `${name} and ${d.decidedBy} disagree on discussion #${d.id}.\nDecision: ${short(d.decision)}\n${name}: ${short(text)}\nContinue keeps the decision. Change direction to say otherwise.` };
+    }
+    d.objections = [...(d.objections ?? []), { by: name, text, ts: new Date().toISOString() }];
+    writeJSON(f(root, 'discussions.json'), list);
+    return { id: d.id, decidedBy: d.decidedBy };
+  });
+}
+
+/** The lead answers every open objection, keeping the decision or changing it. */
+export function answerObjection(root, by, { id, view, decision }) {
+  const name = normalizeName(by);
+  const text = substance(view, 'your answer (why you keep or change the decision)');
+  const changed = String(decision ?? '').trim() ? substance(decision, 'the new decision') : '';
+  return withLock(root, () => {
+    const list = listDiscussions(root);
+    const d = list.find((x) => x.id === Number(id));
+    if (!d) throw new Error(`no discussion #${id}`);
+    const lead = getLead(root);
+    if (name !== d.decidedBy && name !== lead) throw new Error(`the lead (${lead || d.decidedBy}) answers objections`);
+    const open = unanswered(d);
+    if (!open.length) throw new Error(`no open objection on discussion #${id}`);
+    for (const o of open) o.answer = text;
+    if (changed) d.decision = changed;
+    writeJSON(f(root, 'discussions.json'), list);
+    return { id: d.id, changed, objectors: open.map((o) => o.by) };
+  });
+}
+
 /** What the others are waiting for from this member. */
 export function pendingFor(root, name) {
   const out = [];
@@ -531,6 +596,9 @@ export function pendingFor(root, name) {
     if (d.by !== name && !d.views.some((v) => v.by === name)) out.push(`Give your view on discussion #${d.id} (${d.kind}, by ${d.by}) with room_view: ${d.topic.slice(0, 200)}`);
     else if (d.by === name && !missingViews(root, d).length) out.push(`Everyone has spoken on discussion #${d.id}: answer their points and close it with room_discuss (action decide).`);
   }
+  for (const d of listDiscussions(root).filter((x) => unanswered(x).length && (x.decidedBy === name || getLead(root) === name))) {
+    out.push(`Answer the objection of ${unanswered(d).map((o) => o.by).join(', ')} on discussion #${d.id} with room_discuss (action answer): ${unanswered(d)[0].text.slice(0, 200)}`);
+  }
   for (const t of listTasks(root).filter((x) => x.status === 'review' && x.owner !== name)) out.push(`Check ${t.owner}'s work on task #${t.id} (${t.title}) with room_task (action review).`);
   return out;
 }
@@ -540,17 +608,18 @@ export function pendingFor(root, name) {
 const MAX_ASKS = num(process.env.CHATTOCHAT_ASKS, 8); // advisor calls per run cost money
 
 /** Note that an advisor was called, so a decision waits for it. */
-export function startAsk(root, name, { discussion, task }) {
+export function startAsk(root, name, { discussion, task, byUser = false }) {
   return withLock(root, () => {
-    checkRun(root);
+    // The user's own questions are not held back by the pause or the agents' limit.
+    if (!byUser) checkRun(root);
     const run = getRun(root);
-    if ((run.asks || 0) >= MAX_ASKS) throw new Error(`this run already called advisors ${MAX_ASKS} times. Decide with what you have, or the lead calls room_checkpoint.`);
+    if (!byUser && (run.asks || 0) >= MAX_ASKS) throw new Error(`this run already called advisors ${MAX_ASKS} times. Decide with what you have, or the lead calls room_checkpoint.`);
     const list = listDiscussions(root);
     const d = discussion ? findDiscussion(list, discussion) : null;
     const t = task ? listTasks(root).find((x) => x.id === Number(task)) : null;
     if (task && t?.status !== 'review') throw new Error(`task #${task} is not waiting for review`);
     if (d) { d.asked = [...new Set([...(d.asked ?? []), name])]; writeJSON(f(root, 'discussions.json'), list); }
-    writeJSON(f(root, 'run.json'), { ...run, asks: (run.asks || 0) + 1 });
+    if (!byUser) writeJSON(f(root, 'run.json'), { ...run, asks: (run.asks || 0) + 1 });
     return { d, t };
   });
 }
@@ -574,9 +643,11 @@ export function finishAsk(root, name, by, { discussion, task, answer = '', error
       if (d?.asked) { d.asked = d.asked.filter((n) => n !== name); writeJSON(f(root, 'discussions.json'), list); }
     });
   }
+  const lead = getLead(root);
+  const to = by === 'user' && lead ? ['user', lead] : [by];
   post(root, error
-    ? { from: name, to: [by], text: `could not answer: ${error.slice(0, 500)}` }
-    : { from: name, ...(thread ? { broadcast: true, thread } : { to: [by] }), text: text || '(empty answer)' });
+    ? { from: name, to, text: `could not answer: ${error.slice(0, 500)}` }
+    : { from: name, ...(thread ? { broadcast: true, thread } : { to }), text: text || '(empty answer)' });
 }
 
 // ---------- runs: stop now and then and ask the user ----------

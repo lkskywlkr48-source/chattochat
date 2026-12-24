@@ -18,5 +18,12 @@
   "API key (kept only on this computer)": "API anahtarı (yalnızca bu bilgisayarda saklanır)",
   "Which model?": "Hangi model?",
   "Model name": "Model adı",
-  "{0} is ready. Agents can now call it as \"{0}\".": "{0} hazır. Ajanlar onu artık \"{0}\" adıyla çağırabilir."
+  "{0} is ready. Agents can now call it as \"{0}\".": "{0} hazır. Ajanlar onu artık \"{0}\" adıyla çağırabilir.",
+  "Update now": "Şimdi güncelle",
+  "What's new": "Neler yeni",
+  "ChatToChat {0} is available.": "ChatToChat {0} çıktı.",
+  "Downloading ChatToChat {0}…": "ChatToChat {0} indiriliyor…",
+  "Reload window": "Pencereyi yeniden yükle",
+  "ChatToChat {0} is installed. Reload the window, then start your agents again.": "ChatToChat {0} kuruldu. Pencereyi yeniden yükle, sonra ajanlarını yeniden başlat.",
+  "Update failed: {0}": "Güncelleme başarısız: {0}"
 }

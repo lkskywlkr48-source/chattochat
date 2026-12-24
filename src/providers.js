@@ -89,21 +89,30 @@ export async function listModels(name, { key = '', baseUrl = '' } = {}) {
   return (data.data ?? []).map((m) => String(m.id).replace(/^models\//, ''));
 }
 
+/** Ask for a thinking depth; models that do not know the setting are asked again without it. */
+async function post(p, url, body, extra, timeoutMs) {
+  try { return await call(p, url, { ...body, ...extra }, timeoutMs); }
+  catch (e) {
+    if (!extra || !/^HTTP 400/.test(e.message) || !/effort|reasoning|output_config|unknown|unrecogni|unsupported|not supported/i.test(e.message)) throw e;
+    return call(p, url, body, timeoutMs);
+  }
+}
+
 /** One question, one answer. */
-export async function chat(name, prompt, timeoutMs, model) {
+export async function chat(name, prompt, timeoutMs, { model, effort } = {}) {
   const cfg = readConfig().providers?.[name];
   if (!cfg) throw new Error(`provider "${name}" is not set up`);
   const p = resolve(name, cfg);
   const messages = [{ role: 'user', content: prompt }];
   const id = model || p.model;
   if (p.type === 'anthropic') {
-    const data = await call(p, '/messages', { model: id, max_tokens: 16000, messages }, timeoutMs);
+    const data = await post(p, '/messages', { model: id, max_tokens: 16000, messages }, effort && { output_config: { effort } }, timeoutMs);
     if (data.stop_reason === 'refusal') throw new Error('the model declined to answer');
     const text = (data.content ?? []).filter((c) => c.type === 'text').map((c) => c.text).join('\n').trim();
     if (!text) throw new Error('empty answer');
     return text;
   }
-  const data = await call(p, '/chat/completions', { model: id, messages }, timeoutMs);
+  const data = await post(p, '/chat/completions', { model: id, messages }, effort && { reasoning_effort: effort }, timeoutMs);
   const text = String(data.choices?.[0]?.message?.content ?? '').trim();
   if (!text) throw new Error('empty answer');
   return text;

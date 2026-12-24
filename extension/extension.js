@@ -19,8 +19,8 @@ async function loadCore() {
   if (!core) {
     const dir = path.join(ctx.extensionPath, 'lib', 'src');
     const load = (f) => import(pathToFileURL(path.join(dir, f)).href);
-    const [store, panel, providers] = await Promise.all([load('store.js'), load('panel.js'), load('providers.js')]);
-    core = { store, panel, providers };
+    const [store, panel, providers, update] = await Promise.all([load('store.js'), load('panel.js'), load('providers.js'), load('update.js')]);
+    core = { store, panel, providers, update };
   }
   return core;
 }
@@ -37,6 +37,52 @@ function currentRoot() {
 
 function emptySnapshot(root) {
   return { root, project: path.basename(root || ''), ready: false, messages: [], members: [], lead: null, tasks: [], locks: [], state: '' };
+}
+
+// ---------- new versions ----------
+
+const CHECK_MS = 6 * 60 * 60 * 1000;
+let update = null; // the newer release, once found
+let room = null;
+
+async function lookForUpdate() {
+  if (!vscode.workspace.getConfiguration('chattochat').get('checkForUpdates', true)) return;
+  const found = await core.update.checkUpdate(ctx.extension.packageJSON.version).catch(() => null);
+  if (!found || found.version === update?.version) return;
+  update = found;
+  room?.view?.webview.postMessage({ type: 'change' });
+  if (ctx.globalState.get('offered') === found.version) return; // the banner stays, the pop-up comes once
+  await ctx.globalState.update('offered', found.version);
+  const now = vscode.l10n.t('Update now'), notes = vscode.l10n.t('What\'s new');
+  const pick = await vscode.window.showInformationMessage(vscode.l10n.t('ChatToChat {0} is available.', found.version), now, notes);
+  if (pick === now) installUpdate();
+  else if (pick === notes) vscode.env.openExternal(vscode.Uri.parse(found.notes));
+}
+
+async function installUpdate() {
+  const u = update;
+  if (!u || u.busy) return;
+  u.busy = true;
+  room?.view?.webview.postMessage({ type: 'change' });
+  try {
+    await vscode.window.withProgress({ location: vscode.ProgressLocation.Notification, title: vscode.l10n.t('Downloading ChatToChat {0}…', u.version) }, async () => {
+      const data = await core.update.download(u);
+      const dir = ctx.globalStorageUri.fsPath;
+      fs.mkdirSync(dir, { recursive: true });
+      const file = path.join(dir, `chattochat-${u.version}.vsix`);
+      fs.writeFileSync(file, data);
+      await vscode.commands.executeCommand('workbench.extensions.installExtension', vscode.Uri.file(file));
+      fs.rmSync(file, { force: true });
+    });
+    update = null;
+    const reload = vscode.l10n.t('Reload window');
+    const pick = await vscode.window.showInformationMessage(vscode.l10n.t('ChatToChat {0} is installed. Reload the window, then start your agents again.', u.version), reload);
+    if (pick === reload) vscode.commands.executeCommand('workbench.action.reloadWindow');
+  } catch (e) {
+    u.busy = false;
+    room?.view?.webview.postMessage({ type: 'change' });
+    vscode.window.showErrorMessage(vscode.l10n.t('Update failed: {0}', e.message));
+  }
 }
 
 class Room {
@@ -125,13 +171,16 @@ class Room {
   async onPanel(m) {
     if (!m || typeof m !== 'object') return;
     if (m.type === 'setup') return vscode.commands.executeCommand('chattochat.setup');
+    if (m.type === 'update') return installUpdate();
+    if (m.type === 'update-notes') return update && vscode.env.openExternal(vscode.Uri.parse(update.notes));
     const reply = (data, error) => this.view?.webview.postMessage({ type: 'reply', id: m.id, data, error });
     try {
       const where = currentRoot();
       if (m.type === 'snapshot') {
-        if (!where?.ready) return reply(emptySnapshot(where?.root));
+        const news = update && { version: update.version, busy: update.busy };
+        if (!where?.ready) return reply({ ...emptySnapshot(where?.root), update: news });
         if (this.view?.visible) this.markSeen();
-        return reply(core.panel.snapshot(where.root, Number(m.after) || 0));
+        return reply({ ...core.panel.snapshot(where.root, Number(m.after) || 0), update: news });
       }
       if (m.type === 'act') {
         if (!where?.ready) throw new Error(vscode.l10n.t('ChatToChat is not set up in this folder yet.'));
@@ -295,7 +344,7 @@ async function activate(context) {
   ctx = context;
   await loadCore();
   try { installStableCopy(); } catch { /* retried by the setup command */ }
-  const room = new Room();
+  room = new Room();
   context.subscriptions.push(
     vscode.window.registerWebviewViewProvider(VIEW, room, { webviewOptions: { retainContextWhenHidden: true } }),
     vscode.commands.registerCommand('chattochat.setup', setupWorkspace),
@@ -305,6 +354,8 @@ async function activate(context) {
     room,
   );
   room.start();
+  const first = setTimeout(lookForUpdate, 5000), again = setInterval(lookForUpdate, CHECK_MS);
+  context.subscriptions.push({ dispose: () => { clearTimeout(first); clearInterval(again); } });
 }
 
 function deactivate() {}

@@ -3,6 +3,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import * as store from './store.js';
+import { askFromUser, available } from './advisor.js';
 
 /** Fingerprint of everything the panel shows; changes when it should refresh. */
 export function fingerprint(root) {
@@ -24,6 +25,7 @@ export function snapshot(root, after = 0) {
     tasks: store.listTasks(root), locks: store.listLocks(root),
     run: { ...store.getRun(root), max: store.MAX_ROUNDS },
     state: store.readBrainFile(root, 'STATE.md', 20000),
+    advisors: available(),
   };
 }
 
@@ -31,6 +33,7 @@ export function snapshot(root, after = 0) {
 export function act(root, action, body = {}) {
   switch (action) {
     case 'post':
+      if (askFromUser(root, body.text)) return { asked: true };
       return store.post(root, { from: 'user', to: body.to, text: body.text });
     case 'task':
       return store.addTask(root, 'user', body);

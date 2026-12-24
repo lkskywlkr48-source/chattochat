@@ -73,6 +73,11 @@
   .tag.ask { color: var(--warn); } .tag.no { color: var(--danger); } .tag.yes { color: var(--ok, var(--accent)); }
   .lead { font: 600 10px/1.6 var(--mono); letter-spacing: .04em; text-transform: uppercase; padding: 0 6px; border-radius: 999px;
     background: var(--accent); color: var(--on-accent); }
+  .chip.model { background: none; border: 1px dashed var(--border); }
+  .suggest { display: flex; flex-wrap: wrap; gap: var(--s2); }
+  .suggest[hidden], .update[hidden] { display: none; }
+  .update { display: flex; flex-wrap: wrap; gap: var(--s2); align-items: center; padding: var(--s2) var(--s4); border-bottom: 2px solid var(--accent); }
+  .update span { flex: 1 1 160px; }
   .setup { padding: var(--s4); display: grid; gap: var(--s3); justify-items: start; border-bottom: 1px solid var(--border); }
   .setup[hidden] { display: none; }
   .setup p { margin: 0; }
@@ -142,6 +147,12 @@
   <span class="conn" role="status" aria-live="polite"><span class="dot" id="dot" aria-hidden="true"></span><span id="connText"></span></span>
 </header>
 
+<div class="update" id="update" role="status" hidden>
+  <span id="updateText"></span>
+  <button class="btn ghost" type="button" id="updateNotes" data-t="whatsNew"></button>
+  <button class="btn" type="button" id="updateBtn" data-t="updateNow"></button>
+</div>
+
 <div class="setup" id="setup" hidden>
   <p data-t="notSetUp"></p>
   <button class="btn" type="button" id="setupBtn" data-t="setUp"></button>
@@ -181,6 +192,7 @@
         <select id="to"></select>
         <button class="btn ghost" id="clearBtn" type="button" aria-expanded="false" aria-controls="clearAsk"><svg class="i" aria-hidden="true"><use href="#i-trash"/></svg><span data-t="clear"></span></button>
       </div>
+      <div class="suggest" id="suggest" role="group" hidden></div>
       <div class="row">
         <label class="sr" for="text" data-t="message"></label>
         <textarea id="text" rows="1" maxlength="8000"></textarea>
@@ -219,7 +231,7 @@
 (() => {
   const T = {
     en: { chat: 'Chat', board: 'Board', state: 'State', to: 'To', everyone: 'Everyone', message: 'Message', send: 'Send',
-      hint: 'Enter to send · Shift+Enter for a new line · @name to mention', newMsgs: 'New messages', tasks: 'Tasks', newTask: 'New task',
+      hint: 'Enter to send · Shift+Enter for a new line · @name to mention or ask a model', newVersion: 'New version available:', updateNow: 'Update now', whatsNew: 'What’s new', askModel: 'Ask this model yourself', tag_objection: 'Objects to the decision', tag_answer: 'Answers the objection', newMsgs: 'New messages', tasks: 'Tasks', newTask: 'New task',
       add: 'Add task', assignee: 'Assignee', anyone: 'Anyone', membersH: 'Members', locks: 'File locks', live: 'Live', offline: 'Reconnecting…',
       noMsgs: 'No messages yet. Ask an agent to join: “join the room”.', noTasks: 'No tasks yet.', noMembers: 'No agents have joined yet.',
       noLocks: 'No files are locked.', you: 'You', active: 'active', away: 'away', gone: 'left', until: 'until', reopen: 'Reopen', done: 'Mark done',
@@ -234,7 +246,7 @@
       tag_decision: 'Decision', tag_check: 'Please check', tag_approved: 'Checked, approved', tag_changes: 'Wants changes', tag_done: 'Done', tag_unreviewed: 'Done, not checked',
       st_open: 'open', st_claimed: 'in progress', st_review: 'being checked', st_done: 'done', st_blocked: 'needs help' },
     tr: { chat: 'Sohbet', board: 'Pano', state: 'Durum', to: 'Kime', everyone: 'Herkes', message: 'Mesaj', send: 'Gönder',
-      hint: 'Enter gönderir · Shift+Enter yeni satır · @isim ile seslen', newMsgs: 'Yeni mesajlar', tasks: 'Görevler', newTask: 'Yeni görev',
+      hint: 'Enter gönderir · Shift+Enter yeni satır · @isim ile seslen ya da modele sor', newVersion: 'Yeni sürüm var:', updateNow: 'Şimdi güncelle', whatsNew: 'Neler yeni', askModel: 'Bu modele kendin sor', tag_objection: 'Karara itiraz ediyor', tag_answer: 'İtirazı yanıtlıyor', newMsgs: 'Yeni mesajlar', tasks: 'Görevler', newTask: 'Yeni görev',
       add: 'Görev ekle', assignee: 'Kime', anyone: 'Herhangi biri', membersH: 'Üyeler', locks: 'Dosya kilitleri', live: 'Canlı', offline: 'Yeniden bağlanıyor…',
       noMsgs: 'Henüz mesaj yok. Bir modele “odaya katıl” de.', noTasks: 'Henüz görev yok.', noMembers: 'Henüz kimse katılmadı.',
       noLocks: 'Kilitli dosya yok.', you: 'Sen', active: 'aktif', away: 'uzakta', gone: 'ayrıldı', until: 'şu saate kadar', reopen: 'Yeniden aç', done: 'Bitti işaretle',
@@ -273,7 +285,7 @@
     ).join('');
   }
 
-  let lastN = 0, members = [], tasks = [], lead = null, run = null;
+  let lastN = 0, members = [], tasks = [], lead = null, run = null, advisors = [];
   const status = (m) => m.status === 'left' ? t('gone') : m.active ? t(m.activity || 'active') : t('away');
 
   // ---------- tabs ----------
@@ -293,7 +305,7 @@
   const log = $('log');
   const nearBottom = () => log.scrollHeight - log.scrollTop - log.clientHeight < 80;
 
-  const TAG = { ask: 'ask', checkpoint: 'ask', continue: 'yes', redirect: 'yes', finish: 'yes', plan: 'ask', invent: 'ask', idea: 'ask', help: 'ask', check: 'ask', disagree: 'no', changes: 'no', agree: 'yes', approved: 'yes', decision: 'yes', done: 'yes', alternative: '', unreviewed: '' };
+  const TAG = { ask: 'ask', checkpoint: 'ask', continue: 'yes', redirect: 'yes', finish: 'yes', plan: 'ask', invent: 'ask', idea: 'ask', help: 'ask', check: 'ask', disagree: 'no', changes: 'no', agree: 'yes', approved: 'yes', decision: 'yes', done: 'yes', alternative: '', unreviewed: '', objection: 'no', answer: 'yes' };
   function tagHtml(thread) {
     const [, kind, id] = /^([a-z]+)(?: #(\d+))?$/.exec(thread || '') || [];
     return kind && kind in TAG ? `<span class="tag ${TAG[kind]}">${esc(t('tag_' + kind))}${id ? ` · #${id}` : ''}</span>` : '';
@@ -338,6 +350,7 @@
       b.addEventListener('click', () => { const ta = $('text'); ta.value = `${ta.value}${ta.value && !ta.value.endsWith(' ') ? ' ' : ''}@${m.name} `; ta.focus(); grow(); });
       box.appendChild(b);
     }
+    for (const name of advisors) box.appendChild(modelChip(name, () => mention(name)));
     const cards = $('memberCards');
     cards.innerHTML = members.length ? '' : `<li class="empty">${esc(t('noMembers'))}</li>`;
     for (const m of members) {
@@ -359,6 +372,33 @@
       sel.value = [...sel.options].some((o) => o.value === keep) ? keep : '';
     }
   }
+
+  // ---------- asking a model yourself ----------
+  function modelChip(name, onClick) {
+    const b = document.createElement('button');
+    b.type = 'button'; b.className = 'chip model'; b.textContent = `@${name}`;
+    b.title = t('askModel'); b.setAttribute('aria-label', `${t('askModel')}: ${name}`);
+    b.addEventListener('click', onClick);
+    return b;
+  }
+  // A question for a model starts with its name.
+  function mention(name) { const box = $('text'); box.value = `@${name} ${box.value.replace(/^@[a-z0-9_-]*\s*/i, '')}`; box.focus(); suggest(); grow(); }
+  function suggest() {
+    const typed = /^@([a-z0-9_-]*)$/i.exec($('text').value)?.[1]?.toLowerCase();
+    const names = typed === undefined ? [] : [...advisors, ...members.filter((m) => m.status !== 'left').map((m) => m.name)].filter((n) => n.startsWith(typed));
+    const box = $('suggest');
+    box.hidden = !names.length;
+    box.innerHTML = '';
+    for (const n of names) box.appendChild(modelChip(n, () => mention(n)));
+  }
+
+  // ---------- new version ----------
+  function renderUpdate(u) {
+    $('update').hidden = !u;
+    if (u) { $('updateText').textContent = `${t('newVersion')} ${u.version}`; $('updateBtn').disabled = Boolean(u.busy); }
+  }
+  $('updateBtn').addEventListener('click', () => vscode?.postMessage({ type: 'update' }));
+  $('updateNotes').addEventListener('click', () => vscode?.postMessage({ type: 'update-notes' }));
 
   function renderRun() {
     const paused = run?.state === 'paused';
@@ -462,6 +502,8 @@
       document.title = `${s.project} · ChatToChat`;
       members = s.members; tasks = s.tasks; lead = s.lead || null;
       run = s.run || null;
+      advisors = s.advisors || [];
+      renderUpdate(s.update);
       renderMembers(); renderRun(); renderTasks(); renderLocks(s.locks);
       $('state').textContent = s.state || t('emptyState');
       renderMessages(s.messages, initial);
@@ -484,14 +526,14 @@
   // ---------- composer ----------
   const ta = $('text');
   function grow() { ta.style.height = 'auto'; ta.style.height = Math.min(ta.scrollHeight, innerHeight * 0.4) + 'px'; }
-  ta.addEventListener('input', grow);
+  ta.addEventListener('input', () => { grow(); suggest(); });
   ta.addEventListener('keydown', (e) => { if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); $('composer').requestSubmit(); } });
   $('composer').addEventListener('submit', async (e) => {
     e.preventDefault();
     const text = ta.value.trim();
     if (!text) return;
     const btn = $('send'); btn.disabled = true; $('err').textContent = '';
-    try { await api('/api/post', { text, to: $('to').value ? [$('to').value] : [] }); ta.value = ''; grow(); }
+    try { await api('/api/post', { text, to: $('to').value ? [$('to').value] : [] }); ta.value = ''; grow(); suggest(); }
     catch (err) { $('err').textContent = err.message; }
     finally { btn.disabled = false; ta.focus(); }
   });

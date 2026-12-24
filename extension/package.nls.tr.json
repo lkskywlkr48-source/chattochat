@@ -4,5 +4,6 @@
   "cmd.setup": "Bu çalışma alanında kur",
   "cmd.say": "Tüm ajanlara mesaj yaz",
   "cmd.setLead": "Yöneticiyi seç",
-  "cmd.api": "API modeli bağla"
+  "cmd.api": "API modeli bağla",
+  "config.updates": "GitHub'da yeni ChatToChat sürümü var mı diye bak ve kurmayı öner."
 }

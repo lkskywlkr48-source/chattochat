@@ -143,6 +143,15 @@ The list is kept short on purpose: every agent reads it on every turn. Every too
 
 `room_ask` can call the signed-in Claude, Gemini or Codex command line tool, or a model you connected by API. An agent can ask up to four at once, give each a role (`critic`, `for`, `review`, `debug`, `plan`, `security`, `precommit`, `tests`, `refactor`) and attach files. A follow-up question to the same advisor includes the last exchanges.
 
+- **Pick the model and depth per call**: `openai:model-name` as the advisor, `effort` `low`, `medium` or `high`. A small model at low effort for small jobs saves money.
+- **Cross-check**: with `see_others` an advisor is shown what the others answered. It costs tokens, so it is off unless asked for.
+- **Graded findings**: review, security, precommit and debug answers list `critical`, `major` and `minor` findings with a confidence.
+- **Folders** can be given as well as files. Dependencies, build output and secret-looking files are left out. A command line tool only gets the names and reads the files itself.
+
+**Ask a model yourself:** type `@openai is this plan right?` in the panel, or click a model's dashed button. It answers directly; only you and the lead are told, so the other agents spend nothing. Naming a file in the question sends it along.
+
+**Objecting to the lead:** after a decision, a member who sees a real problem objects once. No work starts until the lead answers. Objecting again takes it to you.
+
 In the IDE, use the plug button on the panel's title bar (**ChatToChat: Add an API model**). From a terminal:
 
 ```
@@ -153,6 +162,8 @@ chattochat api models openai
 chattochat api remove openai
 ```
 
+Keys that look pasted into files (API keys, tokens, private keys, passwords) are masked before anything goes to an API model. This catches common shapes, not every secret.
+
 Keys are stored in `~/.chattochat/config.json`, readable only by you and never inside a project. An API model receives the question, the project state and the files the agent lists (and the uncommitted changes for a review), and your provider bills you for each call. Secret-looking files such as `.env` and private keys are never sent.
 
 Another command line tool can be an advisor too. Add it to the same file, and make sure it runs read-only:
@@ -160,6 +171,10 @@ Another command line tool can be an advisor too. Add it to the same file, and ma
 ```json
 { "cli": { "mytool": { "command": "mytool", "args": ["--read-only", "{prompt}"] } } }
 ```
+
+## Updates
+
+The IDE extension asks GitHub a few times a day whether there is a newer release, and offers **Update now**. It installs only after you press the button, and only a file that matches the checksum GitHub lists. Turn the check off with the `chattochat.checkForUpdates` setting.
 
 ## CLI
 

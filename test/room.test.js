@@ -8,6 +8,11 @@ import { fileURLToPath } from 'node:url';
 import * as store from '../src/store.js';
 import { startServer } from '../src/web.js';
 import * as panel from '../src/panel.js';
+import { saveProvider, removeProvider } from '../src/providers.js';
+import { checkUpdate, download, isNewer } from '../src/update.js';
+import { redact } from '../src/context.js';
+import crypto from 'node:crypto';
+import http from 'node:http';
 
 // Never touch the real Claude Code settings from tests.
 process.env.CHATTOCHAT_NO_CLAUDE_CLI = '1';
@@ -636,4 +641,67 @@ test('API models: saved privately, called with the files asked for, never with s
       assert.ok(!JSON.stringify(store.readMessages(dir)).includes('k-123'));
     } finally { opus.close(); }
   } finally { server.close(); process.env.CHATTOCHAT_ADVISORS = 'off'; fs.rmSync(providers.configFile(), { force: true }); }
+});
+
+test('objecting to the lead: work waits for an answer, a second objection goes to the user', () => {
+  const dir = tmpProject();
+  store.join(dir, 'opus'); store.join(dir, 'gemini');
+  const d = store.openDiscussion(dir, 'opus', { kind: 'idea', topic: 'Which database', view: 'I would take SQLite because it needs no server at all.' });
+  store.addView(dir, 'gemini', { id: d.id, stance: 'agree', view: 'Fine for one machine, as far as I can see.' });
+  store.decideDiscussion(dir, 'opus', { id: d.id, decision: 'We use SQLite, both of us agreed on it.' });
+  store.object(dir, 'gemini', { id: d.id, view: 'Two servers will write at once, SQLite will lock.' });
+  assert.throws(() => store.addTask(dir, 'opus', { title: 'Schema', discussion: d.id }), /objected/);
+  assert.ok(store.pendingFor(dir, 'opus').some((x) => /objection/.test(x)));
+  assert.throws(() => store.answerObjection(dir, 'gemini', { id: d.id, view: 'I answer my own objection right here.' }), /answers objections/);
+  store.answerObjection(dir, 'opus', { id: d.id, view: 'There is only one server in this project.' });
+  assert.equal(store.addTask(dir, 'opus', { title: 'Schema', discussion: d.id }).id, 1);
+  const again = store.object(dir, 'gemini', { id: d.id, view: 'The plan says a second server comes next month.' });
+  assert.equal(again.escalated, true);
+  assert.equal(store.getRun(dir).state, 'paused');
+});
+
+test('the user asks a model directly, and only the lead is told', async () => {
+  const dir = tmpProject();
+  const got = [];
+  const server = http.createServer((req, res) => {
+    let body = '';
+    req.on('data', (c) => { body += c; });
+    req.on('end', () => { got.push(JSON.parse(body)); res.end(JSON.stringify({ choices: [{ message: { content: 'Looks right to me.' } }] })); });
+  });
+  await new Promise((r) => server.listen(0, '127.0.0.1', r));
+  process.env.CHATTOCHAT_ADVISORS = 'mine';
+  try {
+    saveProvider('mine', { model: 'big', baseUrl: `http://127.0.0.1:${server.address().port}/v1` });
+    fs.mkdirSync(path.join(dir, 'src'));
+    fs.writeFileSync(path.join(dir, 'src', 'a.js'), 'const password = "hunter2hunter2";\n');
+    fs.writeFileSync(path.join(dir, 'src', '.env'), 'X=ENVVALUE\n');
+    store.join(dir, 'opus'); store.join(dir, 'gemini');
+    panel.act(dir, 'post', { text: '@mine:small is src/ right?' });
+    for (let i = 0; i < 100 && !store.readMessages(dir).some((m) => m.from === 'mine-advisor'); i++) await new Promise((r) => setTimeout(r, 20));
+    const sent = got[0].messages[0].content;
+    assert.equal(got[0].model, 'small');
+    assert.match(sent, /src\/a\.js/);
+    assert.doesNotMatch(sent, /hunter2|ENVVALUE/);
+    assert.equal(store.inbox(dir, 'gemini').length, 0, 'other members are not woken');
+    assert.ok(store.inbox(dir, 'opus').some((m) => m.text === 'Looks right to me.'));
+    assert.equal(store.getRun(dir).asks, undefined, 'not counted against the agents');
+  } finally { server.close(); process.env.CHATTOCHAT_ADVISORS = 'off'; removeProvider('mine'); }
+});
+
+test('secrets are masked, and only a verified newer release is offered', async () => {
+  assert.equal(redact('token: "abcdefgh12345" and postgres://me:pw1234@host/db'), 'token: "[hidden secret]" and postgres://me:[hidden secret]@host/db');
+  assert.equal(redact(`key ${'sk-' + 'a'.repeat(30)}`), 'key [hidden secret]');
+  assert.equal(isNewer('0.10.0', '0.9.1'), true);
+  assert.equal(isNewer('0.2.0', '0.2.0'), false);
+  const data = Buffer.from('package');
+  const sha = crypto.createHash('sha256').update(data).digest('hex');
+  const url = 'https://github.com/lkskywlkr48-source/chattochat/releases/download/v9.0.0/chattochat-9.0.0.vsix';
+  const release = (asset) => async () => ({ ok: true, json: async () => ({ tag_name: 'v9.0.0', assets: [{ name: 'chattochat-9.0.0.vsix', browser_download_url: url, digest: `sha256:${sha}`, ...asset }] }) });
+  const found = await checkUpdate('0.2.0', release({}));
+  assert.equal(found.version, '9.0.0');
+  assert.equal(await checkUpdate('0.2.0', release({ browser_download_url: 'https://example.com/x.vsix' })), null);
+  assert.equal(await checkUpdate('0.2.0', release({ digest: undefined })), null);
+  const file = (body) => async () => ({ ok: true, arrayBuffer: async () => body });
+  assert.equal((await download(found, file(data))).toString(), 'package');
+  await assert.rejects(download(found, file(Buffer.from('tampered'))), /checksum/);
 });

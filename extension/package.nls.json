@@ -4,5 +4,6 @@
   "cmd.setup": "Set up this workspace",
   "cmd.say": "Message all agents",
   "cmd.setLead": "Choose the lead",
-  "cmd.api": "Add an API model"
+  "cmd.api": "Add an API model",
+  "config.updates": "Look for new ChatToChat versions on GitHub and offer to install them."
 }

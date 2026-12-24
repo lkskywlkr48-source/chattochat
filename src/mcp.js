@@ -8,7 +8,7 @@ import readline from 'node:readline';
 import * as store from './store.js';
 import { VERSION } from './version.js';
 import { hostPid } from './host.js';
-import { ask, available, ROLES } from './advisor.js';
+import { ask, available, ROLES, EFFORTS } from './advisor.js';
 
 const SUPPORTED = ['2025-06-18', '2025-03-26', '2024-11-05'];
 const sessions = []; // agents that joined through this process: { root, name, chat }
@@ -31,13 +31,13 @@ const TOOLS = [
     text: str('The message.'), to: { type: 'array', items: { type: 'string' } },
   }, ['text']),
   tool('room_wait', 'Get your new messages, waiting for one if there is none. Call it whenever you have nothing else to do.', { seconds: num('5-240, default 180. 0 = do not wait.') }),
-  tool('room_discuss', 'Decide the way together. "open" before any new work (kind plan), when stuck (help), for a choice (idea), or when the known ways are exhausted (invent). Others "view". The lead "decide"s after weighing every view.', {
-    action: pick(['open', 'view', 'decide'], 'Default open.'), kind: pick(['plan', 'idea', 'help', 'invent'], 'open'),
-    topic: str('open: the goal or problem.'), view: str('open: your idea and its weak points. view: your opinion with reasons.'),
+  tool('room_discuss', 'Decide the way together. "open" before any new work (kind plan), when stuck (help), for a choice (idea), or when the known ways are exhausted (invent). Others "view". The lead "decide"s after weighing every view. A real problem with the decision: "object" once; the lead "answer"s; object again to take it to the user.', {
+    action: pick(['open', 'view', 'decide', 'object', 'answer'], 'Default open.'), kind: pick(['plan', 'idea', 'help', 'invent'], 'open'),
+    topic: str('open: the goal or problem.'), view: str('open: your idea and its weak points. view/object/answer: your words with reasons.'),
     known: str('invent: what was tried and where it breaks.'), done_when: str('plan/invent: what counts as success or failure.'),
     learned: str('plan/invent after the first round: what the last one taught.'), progress: { type: 'boolean', description: 'with learned: was it really new?' },
-    id: num('view/decide: discussion number.'), stance: pick(['agree', 'disagree', 'alternative'], 'view'),
-    decision: str('decide: the way chosen, whose points you took, and why not the others.'),
+    id: num('Discussion number.'), stance: pick(['agree', 'disagree', 'alternative'], 'view'),
+    decision: str('decide: the way chosen, whose points you took, and why not the others. answer: only if you change it.'),
   }),
   tool('room_task', 'Task board. add (from a decided discussion), claim, update, review (check another\'s finished work by really testing it).', {
     action: pick(['add', 'claim', 'update', 'review'], 'What to do.'), id: num('claim/update/review'), title: str('add'), details: str('add: what done means.'),
@@ -45,9 +45,10 @@ const TOOLS = [
     verdict: pick(['approve', 'changes'], 'review'), comment: str('review: what you checked and found.'),
   }, ['action']),
   tool('room_ask', 'Call in another model once, read-only, when you want an opinion or a check and it is not in the room. Cheaper than a member. The answer arrives as a message: room_wait for it.', {
-    who: str('Which advisor; room_join lists them. Several: "gemini,openai".'), question: str('What you want to know.'), discussion: num('Add its view to this discussion.'),
+    who: str('Which advisor; room_join lists them. Several: "gemini,openai". A model for this call: "openai:model-name" (small ones for small jobs).'),
+    effort: pick(EFFORTS, 'Thinking depth. low is cheap; high for hard problems.'), see_others: { type: 'boolean', description: 'Show it what other advisors answered, to cross-check.' }, question: str('What you want to know.'), discussion: num('Add its view to this discussion.'),
     task: num('Let it check this finished task.'), role: pick(Object.keys(ROLES), 'A ready-made job. precommit reads your uncommitted changes.'),
-    files: { type: 'array', items: { type: 'string' }, description: 'Project files it must see (API models cannot open files).' },
+    files: { type: 'array', items: { type: 'string' }, description: 'Project files or folders it must see (API models cannot open files).' },
   }, ['who']),
   tool('room_lock', 'Lock files before editing shared ones (and "cpu" before a heavy computation); release: true when done.', {
     paths: { type: 'array', items: { type: 'string' } }, minutes: num('default 30'), release: { type: 'boolean' },
@@ -63,7 +64,7 @@ for (const t of TOOLS) if (t.name !== 'room_join') t.inputSchema.properties.as =
 
 /** One listed tool covers several handlers. */
 function route(name, a) {
-  if (name === 'room_discuss' && (a.action === 'view' || a.action === 'decide')) return `room_${a.action}`;
+  if (name === 'room_discuss' && ['view', 'decide', 'object', 'answer'].includes(a.action)) return `room_${a.action}`;
   if (name === 'room_task') return { add: 'room_task_add', claim: 'room_task_claim', update: 'room_task_update', review: 'room_review' }[a.action];
   if (name === 'room_checkpoint' && a.action === 'resume') return 'room_resume';
   if (name === 'room_lock' && a.release) return 'room_unlock';
@@ -150,7 +151,7 @@ function roleText(name, lead) {
   const ask = helpers.length ? `- A model you need is not in the room? Call it with room_ask (${helpers.join(', ')}) for a view or a check. If you are alone, do this instead of skipping discussion and review.\n` : '';
   const role = lead === name
     ? 'You are the LEAD: hear everyone, take the final decision, say whose points you took, report to the user. Your work is checked too.'
-    : `${lead ? `"${lead}" leads and decides.` : 'Nobody leads yet.'} Give your own opinion, object when you see a problem, check others' work; with nothing to do, call room_wait.`;
+    : `${lead ? `"${lead}" leads and decides.` : 'Nobody leads yet.'} Give your own opinion, object when you see a problem (also to a decision, room_discuss action object), check others' work; with nothing to do, call room_wait.`;
   return `${role}\n${TEAM}${ask}`;
 }
 
@@ -284,6 +285,21 @@ const handlers = {
     store.post(s.root, { from: s.name, broadcast: true, thread: `decision #${d.id}`, text: d.decision });
     return `Discussion #${d.id} is decided.${d.missing.length ? ` (${d.missing.join(', ')} did not answer in time.)` : ''}${d.kind === 'invent' ? ' Test the new approach for real. If it breaks, post where and why, and open the next "invent" round from there.' : ''}${d.kind === 'plan' || d.kind === 'invent' ? ` Add the tasks with room_task (action add), discussion: ${d.id}.` : ''}`;
   },
+  room_object(a, s) {
+    const r = store.object(s.root, s.name, a);
+    if (r.escalated) {
+      store.post(s.root, { from: s.name, broadcast: true, thread: `objection #${r.id}`, text: a.view });
+      store.post(s.root, { from: s.name, to: ['all', 'user'], thread: `checkpoint #${r.n}`, text: r.text });
+      return 'The user decides now. The room is paused: start nothing new and call room_wait.';
+    }
+    store.post(s.root, { from: s.name, broadcast: true, thread: `objection #${r.id}`, text: a.view });
+    return `Your objection is with ${r.decidedBy}. No work from discussion #${r.id} starts until it is answered. Call room_wait.`;
+  },
+  room_answer(a, s) {
+    const r = store.answerObjection(s.root, s.name, a);
+    store.post(s.root, { from: s.name, broadcast: true, thread: `answer #${r.id}`, text: r.changed ? `${a.view}\n\nNew decision: ${r.changed}` : a.view });
+    return `Answered ${r.objectors.join(', ')}. ${r.changed ? 'The decision is changed; check the tasks still fit it.' : 'The decision stands.'}`;
+  },
   room_review(a, s) {
     const t = store.reviewTask(s.root, s.name, a);
     store.post(s.root, { from: s.name, broadcast: true, thread: `${a.verdict === 'approve' ? 'approved' : 'changes'} #${t.id}`, text: t.comment });
@@ -293,8 +309,9 @@ const handlers = {
     const whos = [...new Set(String(a.who ?? '').split(',').map((w) => w.trim()).filter(Boolean))].slice(0, 4);
     if (!whos.length) throw new Error(`say who: ${available().join(', ') || 'no advisor is available'}`);
     const out = whos.map((who) => {
-      const { name, skipped, api } = ask(s.root, s.name, { ...a, who });
-      store.post(s.root, { from: s.name, broadcast: true, thread: 'ask', text: `Calling ${name}${a.discussion ? ` on discussion #${a.discussion}` : a.task ? ` to check task #${a.task}` : ''}.${a.files?.length && api ? ` Sending it: ${a.files.join(', ')}.` : ''}${a.question ? `\n${a.question}` : ''}` });
+      const { name, skipped, sent, api } = ask(s.root, s.name, { ...a, who });
+      const sending = api && sent.length ? ` Sending it: ${sent.slice(0, 10).join(', ')}${sent.length > 10 ? ` and ${sent.length - 10} more` : ''}.` : '';
+      store.post(s.root, { from: s.name, broadcast: true, thread: 'ask', text: `Calling ${name}${a.discussion ? ` on discussion #${a.discussion}` : a.task ? ` to check task #${a.task}` : ''}.${sending}${a.question ? `\n${a.question}` : ''}` });
       return `${name} is thinking.${skipped.length ? ` Not sent: ${skipped.join('; ')}.` : ''}`;
     });
     return `${out.join('\n')} Call room_wait for the answer.`;

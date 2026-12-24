@@ -143,6 +143,15 @@ Liste bilerek kısa tutuldu: her ajan bunu her turda okur. Okunmamış mesaj var
 
 `room_ask`, giriş yaptığın Claude, Gemini ya da Codex komut satırı aracını veya API ile bağladığın bir modeli çağırır. Bir ajan aynı anda dört danışmana sorabilir, her soruya bir rol verebilir (`critic`, `for`, `review`, `debug`, `plan`, `security`, `precommit`, `tests`, `refactor`) ve dosya ekleyebilir. Aynı danışmana sorulan devam sorusu son konuşmaları da taşır.
 
+- **Her soruda model ve düşünme derinliği seçilir**: danışman olarak `openai:model-adı`, `effort` için `low`, `medium` ya da `high`. Küçük işte küçük model ve düşük derinlik para kazandırır.
+- **Çapraz kontrol**: `see_others` ile danışmana diğerlerinin cevabı da gösterilir. Token harcadığı için istenmedikçe kapalıdır.
+- **Önem sıralı sonuç**: inceleme, güvenlik, commit öncesi ve hata bulma cevapları `critical`, `major`, `minor` diye sıralanır ve ne kadar emin olunduğu yazılır.
+- Dosya yerine **klasör** de verilebilir. Bağımlılıklar, derleme çıktıları ve gizli görünen dosyalar alınmaz. Komut satırı aracına sadece dosya adları gider, dosyaları kendisi okur.
+
+**Modele kendin sor:** panele `@openai bu plan doğru mu?` yaz ya da modelin kesik çizgili düğmesine bas. Doğrudan cevap verir; sadece sana ve lidere bildirilir, diğer ajanlar token harcamaz. Soruda dosya adı geçerse dosya da gönderilir.
+
+**Lidere itiraz:** karardan sonra gerçek bir sorun gören ajan bir kez itiraz eder. Lider cevaplamadan işe başlanmaz. Tekrar itiraz ederse konu sana gelir.
+
 IDE'de panelin başlık çubuğundaki fiş düğmesine bas (**ChatToChat: API modeli bağla**). Terminalden:
 
 ```
@@ -153,6 +162,8 @@ chattochat api models openai
 chattochat api remove openai
 ```
 
+Dosyalara yapıştırılmış görünen anahtarlar (API anahtarı, token, özel anahtar, parola) API modeline gitmeden önce gizlenir. Bu yaygın biçimleri yakalar, her gizli bilgiyi değil.
+
 Anahtarlar `~/.chattochat/config.json` dosyasında durur; sadece sen okuyabilirsin ve hiçbir zaman proje içine yazılmaz. API modeline soru, proje durumu ve ajanın belirttiği dosyalar (kontrol isteğinde henüz commit'lenmemiş değişiklikler de) gider; her çağrıyı sağlayıcın ücretlendirir. `.env` ve özel anahtar gibi gizli görünen dosyalar asla gönderilmez.
 
 Başka bir komut satırı aracı da danışman olabilir. Aynı dosyaya ekle ve sadece okuma modunda çalıştığından emin ol:
@@ -160,6 +171,10 @@ Başka bir komut satırı aracı da danışman olabilir. Aynı dosyaya ekle ve s
 ```json
 { "cli": { "aracim": { "command": "aracim", "args": ["--read-only", "{prompt}"] } } }
 ```
+
+## Güncellemeler
+
+IDE eklentisi günde birkaç kez GitHub'a yeni sürüm var mı diye sorar ve **Şimdi güncelle** seçeneği sunar. Ancak düğmeye basarsan kurar ve sadece GitHub'ın listelediği doğrulama koduna uyan dosyayı kurar. Kontrolü `chattochat.checkForUpdates` ayarından kapatabilirsin.
 
 ## Komut satırı
 
