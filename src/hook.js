@@ -126,7 +126,7 @@ export async function runHook(client) {
   }
   try {
     const dirs = client === 'claude'
-      ? [input.cwd, process.env.CLAUDE_PROJECT_DIR]
+      ? [process.env.CLAUDE_PROJECT_DIR, input.cwd]
       : [...(Array.isArray(input.workspacePaths) ? input.workspacePaths : []), input.cwd];
     const root = findRoom(dirs);
     const host = root ? hostPid() : null;

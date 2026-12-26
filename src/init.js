@@ -41,9 +41,23 @@ function mcpEntry(extra = {}) {
   return { ...extra, command, args };
 }
 
+/** The project is the folder you run in, not its git root or a parent. */
 export function projectRoot(cwd = process.cwd()) {
-  try { return execFileSync('git', ['rev-parse', '--show-toplevel'], { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim(); }
-  catch { return path.resolve(cwd); }
+  return path.resolve(cwd);
+}
+
+/** Create .brain/ (memory files and .gitignore) in `root`, keeping what is there. */
+export function createBrain(root, report = true) {
+  const say = report ? { ok, skip } : { ok: () => {}, skip: () => {} };
+  const brain = path.join(root, '.brain');
+  fs.mkdirSync(brain, { recursive: true });
+  for (const f of ['STATE.md', 'LOG.md', 'DECISIONS.md', 'CONTEXT.md']) {
+    const p = path.join(brain, f);
+    if (fs.existsSync(p)) say.skip(`.brain/${f} kept`);
+    else { fs.copyFileSync(path.join(TPL, 'brain', f), p); say.ok(`created .brain/${f}`); }
+  }
+  const gi = path.join(brain, '.gitignore');
+  if (!fs.existsSync(gi)) { fs.writeFileSync(gi, '# Live chat, presence and locks are local; the memory files above are committed.\nroom/\n'); say.ok('created .brain/.gitignore (room/ stays local)'); }
 }
 
 /** Put `body` between markers in `file`: create, append, or update. */
@@ -111,16 +125,21 @@ function removeJsonServer(file, key) {
  * no approval click, which the IDE panels often never show. Returns false
  * when the claude CLI is not available.
  */
-function addClaudeLocal(root) {
+/**
+ * Register the room for Claude Code in every folder (user scope). A per-folder
+ * entry leaves the tools out when Claude Code starts in a subfolder.
+ */
+function addClaudeUser(root) {
   if (process.env.CHATTOCHAT_NO_CLAUDE_CLI) return false;
   const { command, args } = serverCommand();
   const run = (a) => execFileSync('claude', a, { cwd: root, stdio: 'ignore', timeout: 30_000 });
   try { run(['--version']); } catch { return false; }
   try { run(['mcp', 'remove', '--scope', 'local', 'chattochat']); } catch { /* was not there */ }
-  try { run(['mcp', 'add', '--scope', 'local', 'chattochat', '--', command, ...args]); }
+  try { run(['mcp', 'remove', '--scope', 'user', 'chattochat']); } catch { /* was not there */ }
+  try { run(['mcp', 'add', '--scope', 'user', 'chattochat', '--', command, ...args]); }
   catch { warn('could not register chattochat with the claude CLI; using .mcp.json instead'); return false; }
   removeJsonServer(path.join(root, '.mcp.json'), 'mcpServers');
-  ok('Claude Code: registered chattochat for this project (no approval needed)');
+  ok('Claude Code: registered chattochat for every folder (no approval needed)');
   return true;
 }
 
@@ -186,15 +205,7 @@ export function init({ cwd = process.cwd(), force = false, mcp = true, hooks = t
   console.log(`chattochat init \u2192 ${root}\n`);
 
   // 1. memory
-  const brain = path.join(root, '.brain');
-  fs.mkdirSync(brain, { recursive: true });
-  for (const f of ['STATE.md', 'LOG.md', 'DECISIONS.md', 'CONTEXT.md']) {
-    const p = path.join(brain, f);
-    if (fs.existsSync(p)) skip(`.brain/${f} kept`);
-    else { fs.copyFileSync(path.join(TPL, 'brain', f), p); ok(`created .brain/${f}`); }
-  }
-  const gi = path.join(brain, '.gitignore');
-  if (!fs.existsSync(gi)) { fs.writeFileSync(gi, '# Live chat, presence and locks are local; the memory files above are committed.\nroom/\n'); ok('created .brain/.gitignore (room/ stays local)'); }
+  createBrain(root);
 
   // 2. instructions
   const protocol = tpl('protocol.md');
@@ -222,7 +233,7 @@ export function init({ cwd = process.cwd(), force = false, mcp = true, hooks = t
 
   // 3. project-level MCP registration for clients that support it
   if (mcp) {
-    if (!addClaudeLocal(root)) addJsonServer(path.join(root, '.mcp.json'), 'mcpServers', '.mcp.json (Claude Code)', mcpEntry(), force);
+    if (!addClaudeUser(root)) addJsonServer(path.join(root, '.mcp.json'), 'mcpServers', '.mcp.json (Claude Code)', mcpEntry(), force);
     addJsonServer(path.join(root, '.cursor', 'mcp.json'), 'mcpServers', '.cursor/mcp.json (Cursor)', mcpEntry(), force);
     addJsonServer(path.join(root, '.gemini', 'settings.json'), 'mcpServers', '.gemini/settings.json (Gemini CLI)', mcpEntry(), force);
     addJsonServer(path.join(root, '.vscode', 'mcp.json'), 'servers', '.vscode/mcp.json (VS Code / Copilot)', mcpEntry({ type: 'stdio' }), force);

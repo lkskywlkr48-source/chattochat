@@ -20,14 +20,13 @@ export function brainDir(root) { return path.join(root, '.brain'); }
 export function roomDir(root) { return path.join(root, '.brain', 'room'); }
 
 /** Walk up from `start` to the first folder that has a .brain/ directory. */
+/**
+ * The room belongs to the folder you started in, exactly. A parent's .brain/ is
+ * another project's room: never climb up to it.
+ */
 export function findRoot(start = process.cwd()) {
-  let dir = path.resolve(start);
-  for (;;) {
-    if (fs.existsSync(path.join(dir, '.brain'))) return dir;
-    const up = path.dirname(dir);
-    if (up === dir) return null;
-    dir = up;
-  }
+  const dir = path.resolve(start);
+  return fs.existsSync(path.join(dir, '.brain')) ? dir : null;
 }
 
 export function normalizeName(raw) {

@@ -2,6 +2,14 @@
 
 All notable changes to this project are listed here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses [semantic versioning](https://semver.org/).
 
+## [0.2.1] - 2026-12-26
+
+### Changed
+
+- The room is the folder you start in. It no longer climbs to a parent folder's `.brain/`, and `init` uses the current folder instead of the git root. Joining in a folder without `.brain/` creates it there.
+- `init` registers the room for Claude Code in every folder (user scope), so the tools load in subfolders too.
+- Agents without the room tools tell the user how to set them up instead of building a workaround.
+
 ## [0.2.0] - 2026-12-24
 
 ### Added

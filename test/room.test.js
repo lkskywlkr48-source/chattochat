@@ -705,3 +705,20 @@ test('secrets are masked, and only a verified newer release is offered', async (
   assert.equal((await download(found, file(data))).toString(), 'package');
   await assert.rejects(download(found, file(Buffer.from('tampered'))), /checksum/);
 });
+
+test('the room is the folder you start in, never a parent folder', async () => {
+  const parent = tmpProject();
+  store.join(parent, 'opus');
+  const sub = path.join(parent, 'EKU-ADMIN');
+  fs.mkdirSync(sub);
+  assert.equal(store.findRoot(sub), null, 'a parent .brain/ is not this folder\'s room');
+  const agent = mcpClient(sub);
+  try {
+    const joined = await agent.tool('room_join', { project_dir: sub, name: 'ceo', model: 'm' });
+    assert.ok(!joined.isError, joined.text);
+    assert.match(joined.text, new RegExp(`in ${sub.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\.`));
+    assert.ok(fs.existsSync(path.join(sub, '.brain', 'STATE.md')), 'joining sets up the memory in the start folder');
+    assert.deepEqual(store.listMembers(sub).map((m) => m.name), ['ceo']);
+    assert.deepEqual(store.listMembers(parent).map((m) => m.name), ['opus'], 'the parent room is untouched');
+  } finally { agent.close(); }
+});

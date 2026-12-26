@@ -133,7 +133,7 @@ async function main() {
 
 function requireRoot(store) {
   const root = store.findRoot();
-  if (!root) { console.error('No .brain/ folder here or above. Run "chattochat init" in your project first.'); process.exit(1); }
+  if (!root) { console.error('No .brain/ folder in this folder. Run "chattochat init" here first.'); process.exit(1); }
   return root;
 }
 

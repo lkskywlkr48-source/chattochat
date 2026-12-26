@@ -8,6 +8,7 @@ import readline from 'node:readline';
 import * as store from './store.js';
 import { VERSION } from './version.js';
 import { hostPid } from './host.js';
+import { createBrain } from './init.js';
 import { ask, available, ROLES, EFFORTS } from './advisor.js';
 
 const SUPPORTED = ['2025-06-18', '2025-03-26', '2024-11-05'];
@@ -24,7 +25,7 @@ const tool = (name, description, properties = {}, required = []) => ({ name, des
 // Every agent reads this list on every turn: keep it small.
 const TOOLS = [
   tool('room_join', 'Join the project\'s shared room. Call first when the user says "join the room", "odaya katıl" or "konuya dahil ol". Returns state, members, tasks and recent messages.', {
-    project_dir: str('Absolute path of your workspace.'), name: str('Short unique handle, e.g. "opus", "gemini".'), model: str('Your model name.'),
+    project_dir: str('Absolute path of the folder the user started you in (your workspace root, not a parent).'), name: str('Short unique handle, e.g. "opus", "gemini".'), model: str('Your model name.'),
     tool: str('Your IDE or tool.'), take_over: { type: 'boolean', description: 'Only after "already in the room".' },
   }, ['project_dir', 'name', 'model']),
   tool('room_post', 'Send a message. "@name" at the start (or `to`) sends it only to them; "user" is the human.', {
@@ -75,12 +76,16 @@ function route(name, a) {
 
 // ---------- helpers ----------
 
-function resolveRoot(dir) {
+/** The room is the folder the agent works in, exactly; joining sets it up there if needed. */
+function resolveRoot(dir, create = false) {
   const start = dir || process.env.CHATTOCHAT_DIR || process.cwd();
   if (!path.isAbsolute(start)) throw new Error('project_dir must be an absolute path');
   if (!fs.existsSync(start)) throw new Error(`folder not found: ${start}`);
-  const root = store.findRoot(start);
-  if (!root) throw new Error(`no .brain/ folder in ${start} or above. Ask the user to run "npx chattochat init" in the project.`);
+  const root = path.resolve(start);
+  if (!store.findRoot(root)) {
+    if (!create) throw new Error(`no .brain/ folder in ${root}. Call room_join with this folder as project_dir.`);
+    createBrain(root, false);
+  }
   return root;
 }
 
@@ -93,7 +98,7 @@ function chatOf(a) {
 function forget(s) { const i = sessions.indexOf(s); if (i !== -1) sessions.splice(i, 1); }
 
 function joinRoom(a) {
-  const root = resolveRoot(a.project_dir);
+  const root = resolveRoot(a.project_dir, true);
   const chat = chatOf(a);
   const { name, rejoined } = store.join(root, a.name, { ...a, host: hostPid(), chat, server: process.pid, takeOver: a.take_over === true });
   for (const s of [...sessions]) if ((s.root === root && s.name === name) || (chat && s.chat === chat)) forget(s);

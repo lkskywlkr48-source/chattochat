@@ -28,7 +28,7 @@ and make `Next steps` in STATE.md concrete enough for a model with no other cont
 
 ## Room etiquette (when several agents work at the same time)
 
-When the user asks you to join ("join the room", "odaya katıl"), call `room_join`. Pass `as` with your name in every later room call. It tells you your role.
+When the user asks you to join ("join the room", "odaya katıl"), call `room_join` with `project_dir` set to the folder the user started you in (never a parent folder). Pass `as` with your name in every later room call. It tells you your role. If you have no `room_join` tool, do not build a workaround: tell the user to run `chattochat setup claude` (or the setup for your tool) and restart you.
 
 - **Decide the way together** before any new work (`room_discuss`, kind `plan`). Everyone gives a view with reasons; the lead weighs them all and decides. Seeing a real problem, object (action `object`); the lead must answer before work starts, and a second objection goes to the user.
 - **Cross-check.** Work is done only after another model has checked it. Nobody approves their own.

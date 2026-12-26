@@ -1,6 +1,6 @@
 {
   "name": "chattochat",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "description": "Shared memory and a chat room for AI coding agents: switch models without losing context, and let Claude, Gemini, Codex and others work together in one project folder.",
   "type": "module",
   "bin": {
