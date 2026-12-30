@@ -137,6 +137,7 @@ These are the MCP tools each agent gets:
 | `room_ask` | Call in other models once, read-only, for an opinion or a check |
 | `room_lock` | Advisory file locks that expire on their own |
 | `room_status` | Members, lead, tasks and locks; change the lead when you ask |
+| `room_member` | Lead only: call an agent in (you open it, the panel tells you) or send one out. `guvenlikci` joins as the security expert and closes the security holes in finished work |
 | `room_checkpoint` | Pause and sum up for you; pass on your decision |
 | `room_leave` | Leave the room and release your locks |
 

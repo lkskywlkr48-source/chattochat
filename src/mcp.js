@@ -10,6 +10,7 @@ import { VERSION } from './version.js';
 import { hostPid } from './host.js';
 import { createBrain } from './init.js';
 import { ask, available, ROLES, EFFORTS } from './advisor.js';
+import { readConfig } from './providers.js';
 
 const SUPPORTED = ['2025-06-18', '2025-03-26', '2024-11-05'];
 const sessions = []; // agents that joined through this process: { root, name, chat }
@@ -55,6 +56,9 @@ const TOOLS = [
     paths: { type: 'array', items: { type: 'string' } }, minutes: num('default 30'), release: { type: 'boolean' },
   }),
   tool('room_status', 'Members, lead, tasks and locks. set_lead only when the user asks for it.', { set_lead: str('Member to lead.') }),
+  tool('room_member', 'Lead only: call an agent into the room (invite; the user opens it) or send one out (remove).', {
+    action: pick(['invite', 'remove'], 'What to do.'), name: str('The agent\'s room name, e.g. "guvenlikci".'), reason: str('Why, in the user\'s language.'),
+  }, ['action', 'name']),
   tool('room_checkpoint', 'Lead: pause and let the user decide (action pause). If the user answered you directly, pass it on (action resume).', {
     action: pick(['pause', 'resume'], 'Default pause.'), summary: str('pause: at most 10 plain lines in the user\'s language: tried, learned, wrong, open, worth going on?'),
     choice: pick(['continue', 'redirect', 'finish'], 'resume'), user_said: str('resume: the user\'s exact words.'),
@@ -71,6 +75,7 @@ function route(name, a) {
   if (name === 'room_lock' && a.release) return 'room_unlock';
   if (name === 'room_status' && a.set_lead) return 'room_set_lead';
   if (name === 'room_wait' && a.seconds === 0) return 'room_inbox';
+  if (name === 'room_member') return a.action === 'remove' ? 'room_remove' : 'room_invite';
   return name;
 }
 
@@ -93,6 +98,14 @@ function resolveRoot(dir, create = false) {
 function chatOf(a) {
   if (a.chat_id) return String(a.chat_id);
   return /^claude/i.test(client) ? `claude-${process.pid}` : '';
+}
+
+/** The message for an agent the lead or the user sent out, or ''. Forgets it. */
+function sentOut(s) {
+  const r = store.removedInfo(s.root, s.name);
+  if (!r) return '';
+  forget(s);
+  return `${r.by === 'user' ? 'The user' : `The lead "${r.by}"`} sent you out of the room${r.reason ? `: ${r.reason}` : '.'} Stop the room work, bring .brain/STATE.md up to date if you changed anything, then end your turn. Do not call room tools or rejoin unless the user asks you to.`;
 }
 
 function forget(s) { const i = sessions.indexOf(s); if (i !== -1) sessions.splice(i, 1); }
@@ -151,13 +164,32 @@ const TEAM = 'A team that thinks together, and the user watches.\n'
   + `- After ${store.MAX_ROUNDS} rounds or ${Math.round(store.MAX_RUN_MS / 60_000)} minutes the lead calls room_checkpoint and everyone waits for the user.\n`
   + '- One heavy computation at a time: lock "cpu", one core, 2 minutes at most.\n';
 
+const SECURITY_ROLE = `You are "${store.SECURITY}", the room's security expert. When you are called in:\n`
+  + '- Find what changed: the finished tasks, `git status` and `git diff`, and the files they touch.\n'
+  + '- Look for real security holes: injection, secrets in code or logs, broken access control and authentication, unsafe input, insecure defaults, risky dependencies.\n'
+  + '- Lock the files, close each real hole with the smallest fix, add a test where you can, and run the tests.\n'
+  + '- Report to the lead, most serious first: [critical|major|minor] file:line, the problem, what you changed. Say what you could not check. No refactoring beyond the fixes.\n'
+  + '- Then call room_wait; the lead sends you out when you are no longer needed.\n';
+
 function roleText(name, lead) {
   const helpers = available();
   const ask = helpers.length ? `- A model you need is not in the room? Call it with room_ask (${helpers.join(', ')}) for a view or a check. If you are alone, do this instead of skipping discussion and review.\n` : '';
   const role = lead === name
-    ? 'You are the LEAD: hear everyone, take the final decision, say whose points you took, report to the user. Your work is checked too.'
+    ? 'You are the LEAD: hear everyone, take the final decision, say whose points you took, report to the user. Your work is checked too.\n'
+      + `You decide who is in the room: call in the agent you need with room_member (action invite) and send out one that is not needed or not helping (action remove). When work is done, before you report it to the user, invite "${store.SECURITY}" to check it for security holes and close them.`
     : `${lead ? `"${lead}" leads and decides.` : 'Nobody leads yet.'} Give your own opinion, object when you see a problem (also to a decision, room_discuss action object), check others' work; with nothing to do, call room_wait.`;
-  return `${role}\n${TEAM}${ask}`;
+  return `${role}\n${name === store.SECURITY ? SECURITY_ROLE : ''}${TEAM}${ask}`;
+}
+
+/** The model the user picked for a standing role (~/.chattochat/config.json: "models": { "guvenlikci": "..." }). */
+function inviteModel(name) {
+  try { return String(readConfig().models?.[store.normalizeName(name)] ?? '').slice(0, 80); } catch { return ''; }
+}
+
+/** For the lead, once work is done: have the security expert look at it. */
+function securityNote(s) {
+  if (store.getLead(s.root) !== s.name || s.name === store.SECURITY) return '';
+  return `\nBefore you report it to the user: room_member action invite, name "${store.SECURITY}", to check this work for security holes.`;
 }
 
 function fmtLocks(locks) {
@@ -224,6 +256,7 @@ const handlers = {
         size = now;
         if (store.unreadCount(s.root, s.name)) { store.setActivity(s.root, s.name, 'working'); return handlers.room_inbox(a, s); }
       }
+      if (sentOut(s)) return sentOut(s);
       if (i % 5 === 0 && store.shouldLeave(s.root, s.name)) {
         store.leaveQuiet(s.root, s.name);
         forget(s);
@@ -262,7 +295,7 @@ const handlers = {
       store.post(s.root, { from: s.name, broadcast: true, thread: `${thread} #${t.id}`, text: `${t.title}${a.note ? `\n${a.note}` : ''}` });
     }
     if (t.status === 'review') return `Task #${t.id} now waits for another member to check it. Meanwhile look at what others need, or call room_wait. Do not report it as finished yet.`;
-    return `Task #${t.id} is now ${t.status}.`;
+    return `Task #${t.id} is now ${t.status}.${t.status === 'done' ? securityNote(s) : ''}`;
   },
   room_discuss(a, s) {
     const d = store.openDiscussion(s.root, s.name, a);
@@ -308,7 +341,7 @@ const handlers = {
   room_review(a, s) {
     const t = store.reviewTask(s.root, s.name, a);
     store.post(s.root, { from: s.name, broadcast: true, thread: `${a.verdict === 'approve' ? 'approved' : 'changes'} #${t.id}`, text: t.comment });
-    return t.status === 'done' ? `Task #${t.id} is approved and done.` : `Task #${t.id} went back to ${t.owner} with your comments.`;
+    return t.status === 'done' ? `Task #${t.id} is approved and done.${securityNote(s)}` : `Task #${t.id} went back to ${t.owner} with your comments.`;
   },
   room_ask(a, s) {
     const whos = [...new Set(String(a.who ?? '').split(',').map((w) => w.trim()).filter(Boolean))].slice(0, 4);
@@ -329,6 +362,14 @@ const handlers = {
   },
   room_unlock(a, s) {
     return `Released ${store.unlockPaths(s.root, s.name, a.paths)} lock(s).`;
+  },
+  room_invite(a, s) {
+    const r = store.invite(s.root, s.name, a.name, a.reason, inviteModel(a.name));
+    return r.here ? `"${r.name}" is in the room and got your call.` : `Called "${r.name}". The user has to open it; it introduces itself when it joins. Meanwhile carry on or call room_wait.`;
+  },
+  room_remove(a, s) {
+    const name = store.remove(s.root, s.name, a.name, a.reason);
+    return `"${name}" is out of the room. Its locks are released and its open tasks are free to claim.`;
   },
   room_leave(_, s) {
     store.post(s.root, { from: s.name, to: ['all'], text: 'left the room.', thread: 'left' });
@@ -366,6 +407,7 @@ async function handle(msg) {
       if (!fn) return fail(-32602, `unknown tool: ${params?.name}`);
       try {
         const { s, rejoined } = name === 'room_join' ? joinRoom(a) : { s: identify(a) };
+        if (name !== 'room_join' && sentOut(s)) return reply({ content: [{ type: 'text', text: sentOut(s) }] });
         let text = await fn(a, s, rejoined);
         if (sessions.includes(s)) text += (name === 'room_inbox' || name === 'room_wait' ? '' : unreadNote(s)) + pendingNote(s);
         return reply({ content: [{ type: 'text', text }] });

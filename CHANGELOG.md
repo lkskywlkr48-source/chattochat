@@ -2,6 +2,13 @@
 
 All notable changes to this project are listed here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses [semantic versioning](https://semver.org/).
 
+## [0.2.2] - 2026-12-30
+
+### Added
+
+- The lead calls agents into the room and sends them out (`room_member`). A call tells the user in the panel which agent to open; an agent that is sent out stops at its next room call.
+- `guvenlikci`: an agent that joins under this name is the room's security expert. When work is done, the lead calls it in to find and close security holes. Set the model to open it with in `~/.chattochat/config.json` (`"models": { "guvenlikci": "..." }`).
+
 ## [0.2.1] - 2026-12-26
 
 ### Changed

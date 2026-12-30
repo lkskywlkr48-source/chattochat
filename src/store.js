@@ -309,6 +309,58 @@ export function leave(root, rawName) {
   });
 }
 
+// ---------- calling agents in and sending them out ----------
+
+/** The room's standing security expert: whoever joins under this name gets the security role. */
+export const SECURITY = 'guvenlikci';
+
+function mayManage(root, by) {
+  if (by === 'user') return 'user';
+  const who = normalizeName(by);
+  if (getLead(root) !== who) throw new Error('only the lead (or the user) can call agents in or send them out');
+  return who;
+}
+
+/** Ask an agent to come to the room. The user is told too, since the user opens it. */
+export function invite(root, by, rawName, reason = '', model = '') {
+  const from = mayManage(root, by);
+  const name = normalizeName(rawName);
+  if (RESERVED.has(name)) throw new Error(`"${name}" is reserved`);
+  if (name === from) throw new Error('you are already in the room');
+  const m = readJSON(f(root, 'members.json'), {})[name];
+  const here = m && m.status !== 'left' && Date.now() - Date.parse(m.lastSeen) < ACTIVE_MS;
+  const why = String(reason ?? '').trim();
+  const text = here
+    ? `@${name} you are needed${why ? `: ${why}` : '.'}`
+    : `Calling "${name}" to the room${why ? `: ${why}` : '.'}\nUser: open it in your IDE${model ? ` with the model ${model}` : ''} and say "join the room, your name is ${name}".`;
+  const msg = post(root, { from, to: here ? [name] : [name, 'user'], text, thread: 'invite', exact: true });
+  return { name, here, n: msg.n };
+}
+
+/** Send a member out. It learns on its next room call and stops. */
+export function remove(root, by, rawName, reason = '') {
+  const from = mayManage(root, by);
+  const name = normalizeName(rawName);
+  if (name === from) throw new Error('to leave yourself, call room_leave');
+  const m = readJSON(f(root, 'members.json'), {})[name];
+  if (!m || m.status === 'left') throw new Error(`"${name}" is not in the room`);
+  leave(root, name);
+  withLock(root, () => {
+    const members = readJSON(f(root, 'members.json'), {});
+    members[name].removed = { by: from, ts: new Date().toISOString(), reason: String(reason ?? '').trim().slice(0, 300) };
+    writeJSON(f(root, 'members.json'), members);
+  });
+  const why = String(reason ?? '').trim();
+  post(root, { from, to: ['all'], thread: 'removed', text: `${name} was sent out of the room${why ? `: ${why}` : '.'}` });
+  return name;
+}
+
+/** Why `name` was sent out, or null if it was not. */
+export function removedInfo(root, name) {
+  const m = readJSON(f(root, 'members.json'), {})[name];
+  return m && m.status === 'left' && m.removed ? m.removed : null;
+}
+
 export function listMembers(root) {
   const members = readJSON(f(root, 'members.json'), {});
   const now = Date.now();

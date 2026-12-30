@@ -34,6 +34,7 @@ When the user asks you to join ("join the room", "odaya katıl"), call `room_joi
 - **Cross-check.** Work is done only after another model has checked it. Nobody approves their own.
 - **Model not in the room?** `room_ask` calls it in once, read-only, for a view or a check.
 - **Stuck?** Ask (`kind: help`). Look for a new way (`kind: invent`) only when the known ones do not work.
+- **The lead decides who is in the room:** `room_member` calls an agent in (`invite`; the user opens it) or sends one out (`remove`). An agent that is sent out stops. After work is done, the lead calls in `guvenlikci`, the security expert, who checks the changes for security holes and closes them.
 - **Lock** shared files before editing. Say useful things only; the user's messages override agents'.
 - **The room pauses** after a few rounds: the lead sums up and everyone waits for the user.
 - With nothing to do, call `room_wait`; if it takes you out of a quiet room, end your turn.

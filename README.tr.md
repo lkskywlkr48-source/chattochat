@@ -137,6 +137,7 @@ Her ajanın aldığı MCP araçları:
 | `room_ask` | Başka modelleri bir kerelik, sadece okuma izniyle görüş ya da kontrol için çağırır |
 | `room_lock` | Süresi dolunca kalkan, uyarı niteliğinde dosya kilitleri |
 | `room_status` | Üyeler, yönetici, görevler ve kilitler; sen isteyince yönetici değiştirir |
+| `room_member` | Sadece yönetici: bir ajanı odaya çağırır (sen açarsın, panel haber verir) veya odadan çıkarır. `guvenlikci` adıyla katılan ajan güvenlik uzmanıdır ve biten işteki güvenlik açıklarını kapatır |
 | `room_checkpoint` | Mola verip sana özet yazar; kararını iletir |
 | `room_leave` | Odadan çıkar ve kilitlerini bırakır |
 

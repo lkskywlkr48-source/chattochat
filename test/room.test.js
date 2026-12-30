@@ -579,7 +579,7 @@ test('a lone lead consults and gets checked through advisors, and the lead decid
   const until = async (ok) => { for (let i = 0; i < 100 && !ok(); i++) await new Promise((r) => setTimeout(r, 50)); assert.ok(ok()); };
   try {
     const names = (await opus.call('tools/list', {})).result.tools.map((t) => t.name);
-    assert.equal(names.length, 10);
+    assert.equal(names.length, 11);
     assert.match((await opus.tool('room_join', { project_dir: dir, name: 'opus', model: 'o' })).text, /room_ask \(claude\)/);
     assert.match((await opus.tool('room_task', { action: 'add', title: 'cache' })).text, /not discussed/);
     await opus.tool('room_discuss', { kind: 'plan', topic: 'speed up search', view: text, done_when: text });
@@ -721,4 +721,37 @@ test('the room is the folder you start in, never a parent folder', async () => {
     assert.deepEqual(store.listMembers(sub).map((m) => m.name), ['ceo']);
     assert.deepEqual(store.listMembers(parent).map((m) => m.name), ['opus'], 'the parent room is untouched');
   } finally { agent.close(); }
+});
+
+test('the lead calls agents in and sends them out; guvenlikci gets the security role', async () => {
+  const dir = tmpProject();
+  const lead = mcpClient(dir); const other = mcpClient(dir); const sec = mcpClient(dir);
+  try {
+    await lead.tool('room_join', { project_dir: dir, name: 'ceo', model: 'a' });
+    await other.tool('room_join', { project_dir: dir, name: 'codex', model: 'b' });
+    assert.match((await other.tool('room_member', { as: 'codex', action: 'invite', name: 'gemini' })).text, /only the lead/);
+
+    const r = await lead.tool('room_member', { as: 'ceo', action: 'invite', name: 'guvenlikci', reason: 'login değişikliğini kontrol et' });
+    assert.match(r.text, /user has to open it/);
+    const call = store.readMessages(dir).at(-1);
+    assert.equal(call.thread, 'invite');
+    assert.deepEqual(call.to, ['guvenlikci', 'user'], 'the user is told, since the user opens it');
+    assert.match(call.text, /join the room, your name is guvenlikci/);
+
+    const joined = await sec.tool('room_join', { project_dir: dir, name: 'guvenlikci', model: 'gemini-3.8-flash-cyber' });
+    assert.match(joined.text, /security expert/);
+    assert.doesNotMatch((await other.tool('room_status', { as: 'codex' })).text, /security expert/);
+
+    store.lockPaths(dir, 'codex', ['src/a.js']);
+    assert.match((await lead.tool('room_member', { as: 'ceo', action: 'remove', name: 'codex', reason: 'iş bitti' })).text, /out of the room/);
+    assert.equal(store.listLocks(dir).length, 0, 'its locks are released');
+    const out = await other.tool('room_post', { as: 'codex', text: 'hello?' });
+    assert.match(out.text, /sent you out of the room: iş bitti/);
+    assert.match((await other.tool('room_post', { as: 'codex', text: 'again' })).text, /not joined/, 'it is forgotten after the notice');
+    assert.equal(store.readMessages(dir).filter((m) => m.from === 'codex').length, 0, 'nothing it sent after removal got in');
+
+    const back = await other.tool('room_join', { project_dir: dir, name: 'codex', model: 'b' });
+    assert.ok(!back.isError, 'it may rejoin when the user asks');
+    assert.equal(store.removedInfo(dir, 'codex'), null);
+  } finally { lead.close(); other.close(); sec.close(); }
 });
