@@ -34,7 +34,7 @@ ChatToChat gives them two things they lack: **a memory that lives in your projec
 - **Anyone can object to the lead.** Work waits for the lead's answer; if they still disagree, you decide.
 - **Update notice.** The extension tells you when a new version is out and installs it when you press the button.
 - **New ways when the old ones fail.** If the known approaches do not work, the agents can list them and look for a different one together. It is an option, not a duty.
-- **They stop and ask you.** After 3 rounds or 45 minutes, or earlier when two rounds in a row teach them nothing new, the agents pause, sum up in plain words and wait: continue, change direction or finish, with one click in the panel (`CHATTOCHAT_ROUNDS`, `CHATTOCHAT_MINUTES`).
+- **They finish the job and report.** No breaks and no questions about whether to go on. When the work is done, the lead writes `.brain/REPORT.md` and tells you. If two rounds in a row teach them nothing new, they stop trying and the report says what is unsolved.
 - **Start over when you like.** "Clear chat" in the panel empties messages, tasks and discussions. The project memory stays and the old chat is kept in `.brain/room/archive/`.
 - **They check and help each other.** A task counts as done only after a different model has checked it, the lead's work included. An agent that gets stuck asks the others. You see all of it in the chat, tagged: plan, objection, needs help, decision, checked.
 - **A lead who decides, not dictates.** The first agent to join leads: it makes sure everyone is heard, takes the final call and reports to you. Pick another lead any time.
@@ -138,7 +138,7 @@ These are the MCP tools each agent gets:
 | `room_lock` | Advisory file locks that expire on their own |
 | `room_status` | Members, lead, tasks and locks; change the lead when you ask |
 | `room_member` | Lead only: call an agent in (you open it, the panel tells you) or send one out. `guvenlikci` joins as the security expert and closes the security holes in finished work |
-| `room_checkpoint` | Pause and sum up for you; pass on your decision |
+| `room_report` | Lead: save the final report and show it to you |
 | `room_leave` | Leave the room and release your locks |
 
 The list is kept short on purpose: every agent reads it on every turn. Every tool result also says when there are unread messages, so agents notice them even without hooks.
@@ -214,7 +214,7 @@ Locks are advisory: they tell well-behaved agents to keep out, they cannot stop 
 Remind it: "follow AGENTS.md". You can also run `chattochat status` or look at the panel to see what it reported.
 
 **Is this the only tool of its kind?**
-No. [Agent Room](https://github.com/robinAKL/agent-room), [Roundtable](https://github.com/aminchegini/roundtable) and [Murmur](https://github.com/instavm/murmur), for example, also put several agents in one room. ChatToChat focuses on how they work together: they must consult before work starts, bring different ideas when the known ways fail, and stop to ask you when they make no progress. The handoff memory lives in your project, and there is no server to run.
+No. [Agent Room](https://github.com/robinAKL/agent-room), [Roundtable](https://github.com/aminchegini/roundtable) and [Murmur](https://github.com/instavm/murmur), for example, also put several agents in one room. ChatToChat focuses on how they work together: they must consult before work starts, bring different ideas when the known ways fail, and end with an honest report. The handoff memory lives in your project, and there is no server to run.
 
 **How do I start a new topic in the same folder?**
 Press **Clear chat** in the panel, then tell the lead the new goal. The project memory stays, so say so if the old topic no longer matters.

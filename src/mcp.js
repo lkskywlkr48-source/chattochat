@@ -33,7 +33,7 @@ const TOOLS = [
     text: str('The message.'), to: { type: 'array', items: { type: 'string' } },
   }, ['text']),
   tool('room_wait', 'Get your new messages, waiting for one if there is none. Call it whenever you have nothing else to do.', { seconds: num('5-240, default 180. 0 = do not wait.') }),
-  tool('room_discuss', 'Decide the way together. "open" before any new work (kind plan), when stuck (help), for a choice (idea), or when the known ways are exhausted (invent). Others "view". The lead "decide"s after weighing every view. A real problem with the decision: "object" once; the lead "answer"s; object again to take it to the user.', {
+  tool('room_discuss', 'Decide the way together. "open" before any new work (kind plan), when stuck (help), for a choice (idea), or when the known ways are exhausted (invent). Others "view". The lead "decide"s after weighing every view. A real problem with the decision: "object" once; the lead "answer"s and the decision stands.', {
     action: pick(['open', 'view', 'decide', 'object', 'answer'], 'Default open.'), kind: pick(['plan', 'idea', 'help', 'invent'], 'open'),
     topic: str('open: the goal or problem.'), view: str('open: your idea and its weak points. view/object/answer: your words with reasons.'),
     known: str('invent: what was tried and where it breaks.'), done_when: str('plan/invent: what counts as success or failure.'),
@@ -59,10 +59,9 @@ const TOOLS = [
   tool('room_member', 'Lead only: call an agent into the room (invite; the user opens it) or send one out (remove).', {
     action: pick(['invite', 'remove'], 'What to do.'), name: str('The agent\'s room name, e.g. "guvenlikci".'), reason: str('Why, in the user\'s language.'),
   }, ['action', 'name']),
-  tool('room_checkpoint', 'Lead: pause and let the user decide (action pause). If the user answered you directly, pass it on (action resume).', {
-    action: pick(['pause', 'resume'], 'Default pause.'), summary: str('pause: at most 10 plain lines in the user\'s language: tried, learned, wrong, open, worth going on?'),
-    choice: pick(['continue', 'redirect', 'finish'], 'resume'), user_said: str('resume: the user\'s exact words.'),
-  }),
+  tool('room_report', 'Lead: the job is over (all done, or no way forward). Saves the report to .brain/REPORT.md and shows it to the user.', {
+    report: str('In the user\'s language, plain words: what was done, what was checked, what is still unsolved.'),
+  }, ['report']),
   tool('room_leave', 'Leave the room and release your locks. Update .brain/STATE.md and LOG.md first.'),
 ];
 for (const t of TOOLS) if (t.name !== 'room_join') t.inputSchema.properties.as = str('Your room name.');
@@ -71,7 +70,6 @@ for (const t of TOOLS) if (t.name !== 'room_join') t.inputSchema.properties.as =
 function route(name, a) {
   if (name === 'room_discuss' && ['view', 'decide', 'object', 'answer'].includes(a.action)) return `room_${a.action}`;
   if (name === 'room_task') return { add: 'room_task_add', claim: 'room_task_claim', update: 'room_task_update', review: 'room_review' }[a.action];
-  if (name === 'room_checkpoint' && a.action === 'resume') return 'room_resume';
   if (name === 'room_lock' && a.release) return 'room_unlock';
   if (name === 'room_status' && a.set_lead) return 'room_set_lead';
   if (name === 'room_wait' && a.seconds === 0) return 'room_inbox';
@@ -161,7 +159,7 @@ const TEAM = 'A team that thinks together, and the user watches.\n'
   + '- Cross-check: a task is done only after another model has really checked it.\n'
   + '- Known ways not working? You may look for a new one (kind invent). Only then; do not invent novelty for its own sake, and never claim what you have not verified.\n'
   + '- Stuck or unsure: ask at once. Keep messages short and concrete, in the user\'s language.\n'
-  + `- After ${store.MAX_ROUNDS} rounds or ${Math.round(store.MAX_RUN_MS / 60_000)} minutes the lead calls room_checkpoint and everyone waits for the user.\n`
+  + `- Never stop to ask the user whether to continue. Work until the job is done, then the lead calls room_report and tells the user: done, the report is in .brain/REPORT.md.\n`
   + '- One heavy computation at a time: lock "cpu", one core, 2 minutes at most.\n';
 
 const SECURITY_ROLE = `You are "${store.SECURITY}", the room's security expert. When you are called in:\n`
@@ -220,13 +218,11 @@ const handlers = {
     const state = store.readBrainFile(root, 'STATE.md', 5000);
     const lastLog = store.readBrainFile(root, 'LOG.md', 100000).split(/\n(?=## )/).slice(-2).join('\n').trim();
     const lead = store.getLead(root);
-    const paused = store.getRun(root).state === 'paused' ? '\n## Paused\nThe room waits for the user\'s decision on the last checkpoint. Start no work: ask the user whether to continue, change direction or finish, then pass the answer on with room_checkpoint (action resume).' : '';
     const intro = rejoined ? '' : `\n\nPost one short message (room_post) saying who you are${lead === name ? ' and that you lead the room' : ''}.`;
     return [
       `Joined the room as "${name}" in ${root}.`, // memberForHook() looks for this line in transcripts
       `Pass as: "${name}" in every room tool call.`,
       `\n## Your role\n${roleText(name, lead)}`,
-      paused,
       `\n## Members\n${fmtMembers(others, lead)}`,
       `\n## Project state (.brain/STATE.md)\n${state || '(empty)'}`,
       lastLog.startsWith('## ') ? `\n## Last log entries (.brain/LOG.md)\n${lastLog.slice(-3000)}` : '',
@@ -303,15 +299,10 @@ const handlers = {
     const who = store.peers(s.root, s.name);
     return `Discussion #${d.id} is open. ${who.length ? `Waiting for the view of: ${who.join(', ')}. Call room_wait now; do not start the work yet.` : 'Nobody else is here right now; you may close it with room_discuss (action decide).'}`;
   },
-  room_checkpoint(a, s) {
-    const run = store.pauseRun(s.root, s.name, a.summary);
-    store.post(s.root, { from: s.name, to: ['all', 'user'], thread: `checkpoint #${run.n}`, text: run.text });
-    return 'The room is paused. Stop your computations, start nothing new and call room_wait for the user\'s decision.';
-  },
-  room_resume(a, s) {
-    if (!String(a.user_said ?? '').trim()) throw new Error('quote what the user said');
-    store.resumeRun(s.root, s.name, { choice: a.choice, text: `User: "${String(a.user_said).trim()}"` });
-    return a.choice === 'finish' ? 'Passed on.' : 'Passed on. The room works again; a new run starts.';
+  room_report(a, s) {
+    const r = store.reportRun(s.root, s.name, a.report);
+    store.post(s.root, { from: s.name, to: ['all', 'user'], thread: `report #${r.n}`, text: `${r.text}\n\n.brain/REPORT.md` });
+    return 'Saved to .brain/REPORT.md. Tell the user the job is done and where the report is. Offer no choices and ask nothing.';
   },
   room_view(a, s) {
     const d = store.addView(s.root, s.name, a);
@@ -325,11 +316,6 @@ const handlers = {
   },
   room_object(a, s) {
     const r = store.object(s.root, s.name, a);
-    if (r.escalated) {
-      store.post(s.root, { from: s.name, broadcast: true, thread: `objection #${r.id}`, text: a.view });
-      store.post(s.root, { from: s.name, to: ['all', 'user'], thread: `checkpoint #${r.n}`, text: r.text });
-      return 'The user decides now. The room is paused: start nothing new and call room_wait.';
-    }
     store.post(s.root, { from: s.name, broadcast: true, thread: `objection #${r.id}`, text: a.view });
     return `Your objection is with ${r.decidedBy}. No work from discussion #${r.id} starts until it is answered. Call room_wait.`;
   },

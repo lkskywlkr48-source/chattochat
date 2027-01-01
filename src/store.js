@@ -11,8 +11,6 @@ export const ACTIVE_MS = 15 * 60 * 1000;
 export const IDLE_MS = (Number(process.env.CHATTOCHAT_IDLE_MINUTES) || 10) * 60_000;
 // Work comes in runs. At the end of a run the agents stop, report and ask the user how to go on.
 const num = (v, d) => (Number(v) > 0 ? Number(v) : d);
-export const MAX_ROUNDS = num(process.env.CHATTOCHAT_ROUNDS, 3);
-export const MAX_RUN_MS = num(process.env.CHATTOCHAT_MINUTES, 45) * 60_000;
 const GONE_MS = 60 * 60_000; // not seen for this long: its window was closed
 const NAME_RE = /^[a-z0-9][a-z0-9_-]{0,31}$/;
 
@@ -190,7 +188,7 @@ export function join(root, rawName, { model = '', tool = '', role = '', host = n
     writeJSON(f(root, 'members.json'), members);
     // Coming into an empty room starts afresh, unless the user still owes an answer.
     const alone = !Object.entries(members).some(([n, m]) => n !== name && m.status !== 'left' && Date.now() - Date.parse(m.lastSeen) < ACTIVE_MS);
-    if (alone && getRun(root).state !== 'paused') writeJSON(f(root, 'run.json'), { n: getRun(root).n });
+    if (alone) writeJSON(f(root, 'run.json'), { n: getRun(root).n });
     // The first agent to join leads the room until the user picks someone else.
     const room = readJSON(f(root, 'room.json'), {});
     const leadOk = room.lead && members[room.lead] && members[room.lead].status !== 'left';
@@ -381,7 +379,6 @@ export function addTask(root, by, { title, details = '', assignee = '', discussi
   if (!t) throw new Error('task title is required');
   return withLock(root, () => {
     const tasks = listTasks(root);
-    if (author !== 'user') checkRun(root);
     // Agents agree on a plan before anyone gets work. The user may add tasks freely.
     if (author !== 'user' && (advisors || peers(root, author).length)) checkPlan(root, tasks, discussion);
     const id = (tasks.reduce((mx, x) => Math.max(mx, x.id), 0) || 0) + 1;
@@ -402,7 +399,6 @@ export function claimTask(root, rawName, id) {
     const task = tasks.find((x) => x.id === Number(id));
     if (!task) throw new Error(`no task #${id}`);
     if (task.status === 'done') throw new Error(`task #${id} is already done`);
-    checkRun(root);
     const plan = listDiscussions(root).find((d) => d.id === task.discussion);
     if (plan) checkObjections(plan);
     if (task.status === 'review') throw new Error(`task #${id} is waiting for review; use room_task (action review)`);
@@ -474,11 +470,10 @@ export function openDiscussion(root, by, { kind = 'plan', topic, view, known, do
   const goal = round ? substance(done_when, '`done_when` (which result means success, and which result means dropping this way)') : '';
   return withLock(root, () => {
     const list = listDiscussions(root);
-    checkRun(root);
     let lesson = '';
     if (round) {
       const run = getRun(root);
-      if (runLimit(root)) throw new Error(`${runLimit(root)} No new round now. Finish the running step, then the lead calls room_checkpoint so the user can decide.`);
+      if (runLimit(root)) throw new Error(`${runLimit(root)} No new round. The lead writes the report with room_report, saying plainly what is unsolved.`);
       if (run.rounds) {
         lesson = substance(learned, '`learned` (what the last round taught you that you did not know before)');
         if (typeof progress !== 'boolean') throw new Error('say honestly with `progress` (true or false) whether the last round taught you something new');
@@ -486,7 +481,7 @@ export function openDiscussion(root, by, { kind = 'plan', topic, view, known, do
       const stuck = run.rounds && !progress ? (run.stuck || 0) + 1 : 0;
       const stop = stuck >= 2;
       writeJSON(f(root, 'run.json'), { ...run, state: 'running', started: run.started || new Date().toISOString(), rounds: run.rounds + (stop ? 0 : 1), stuck });
-      if (stop) throw new Error('two rounds in a row brought nothing new. Do not go in circles: the lead calls room_checkpoint so the user can decide.');
+      if (stop) throw new Error('two rounds in a row brought nothing new. Do not go in circles: the lead writes the report with room_report, saying plainly what is unsolved.');
     }
     const d = { id: list.length + 1, kind, ...(goal && { doneWhen: goal }), ...(lesson && { learned: lesson }), topic: t.slice(0, 1500), by: name, view: v, ...(k && { known: k }), views: [], status: 'open', created: new Date().toISOString() };
     list.push(d);
@@ -577,13 +572,12 @@ function checkObjections(d) {
 
 /**
  * The lead does not have the last word unchallenged: a member who sees a real
- * problem objects once. Objecting again after the answer hands it to the user.
+ * problem objects once. After the lead's answer the decision stands.
  */
 export function object(root, by, { id, view }) {
   const name = normalizeName(by);
   const text = substance(view, 'your objection (what breaks, and what you would do instead)');
   return withLock(root, () => {
-    checkRun(root);
     const list = listDiscussions(root);
     const d = list.find((x) => x.id === Number(id));
     if (!d) throw new Error(`no discussion #${id}`);
@@ -593,15 +587,7 @@ export function object(root, by, { id, view }) {
     if (tasks.length && tasks.every((t) => t.status === 'done')) throw new Error(`the work from discussion #${id} is finished; open a new discussion`);
     const mine = (d.objections ?? []).filter((o) => o.by === name);
     if (mine.some((o) => !o.answer)) throw new Error('your objection is not answered yet. Call room_wait');
-    if (mine.length > 1 || mine[0]?.escalated) throw new Error('this already went to the user; follow their answer');
-    if (mine.length) {
-      mine[0].escalated = true;
-      writeJSON(f(root, 'discussions.json'), list);
-      const run = getRun(root);
-      writeJSON(f(root, 'run.json'), { ...run, n: run.n + 1, state: 'paused', paused: new Date().toISOString() });
-      const short = (s) => s.replace(/\s+/g, ' ').slice(0, 300);
-      return { escalated: true, n: run.n + 1, id: d.id, text: `${name} and ${d.decidedBy} disagree on discussion #${d.id}.\nDecision: ${short(d.decision)}\n${name}: ${short(text)}\nContinue keeps the decision. Change direction to say otherwise.` };
-    }
+    if (mine.length) throw new Error('you objected and the lead answered: the decision stands. Do your part.');
     d.objections = [...(d.objections ?? []), { by: name, text, ts: new Date().toISOString() }];
     writeJSON(f(root, 'discussions.json'), list);
     return { id: d.id, decidedBy: d.decidedBy };
@@ -632,16 +618,12 @@ export function answerObjection(root, by, { id, view, decision }) {
 export function pendingFor(root, name) {
   const out = [];
   const run = getRun(root);
-  if (run.state === 'paused') return out; // the user's turn
-  if (run.state === 'finishing') return [getLead(root) === name
-    ? 'The user wants to finish: start no new work. Bring .brain/STATE.md and LOG.md up to date, post the final report (plain words, honest about what is unsolved), then call room_leave and end your turn.'
-    : 'The user wants to finish: start no new work. Post anything the lead still needs, release your locks, call room_leave and end your turn.'];
-  if (getLead(root) === name) {
+  if (getLead(root) === name && run.state === 'running') {
     const limit = runLimit(root);
     const last = listDiscussions(root).filter((d) => d.kind === 'plan' || d.kind === 'invent').at(-1);
     const work = last ? listTasks(root).filter((t) => t.discussion === last.id) : [];
-    const over = Date.now() - Date.parse(run.started) >= MAX_RUN_MS || run.stuck >= 2;
-    if (limit && (over || (work.length && work.every((t) => t.status === 'done')))) out.push(`${limit} Let the others finish their running step, then call room_checkpoint.`);
+    if (limit) out.push(`${limit} Let the others finish their running step, then write the report with room_report.`);
+    else if (run.rounds && work.length && !workLeft(root)) out.push('All work is done. After any security check, write the report with room_report.');
   }
   for (const d of listDiscussions(root).filter((x) => x.status === 'open')) {
     if (d.by !== name && !d.views.some((v) => v.by === name)) out.push(`Give your view on discussion #${d.id} (${d.kind}, by ${d.by}) with room_view: ${d.topic.slice(0, 200)}`);
@@ -661,10 +643,9 @@ const MAX_ASKS = num(process.env.CHATTOCHAT_ASKS, 8); // advisor calls per run c
 /** Note that an advisor was called, so a decision waits for it. */
 export function startAsk(root, name, { discussion, task, byUser = false }) {
   return withLock(root, () => {
-    // The user's own questions are not held back by the pause or the agents' limit.
-    if (!byUser) checkRun(root);
+    // The user's own questions are not held back by the agents' limit.
     const run = getRun(root);
-    if (!byUser && (run.asks || 0) >= MAX_ASKS) throw new Error(`this run already called advisors ${MAX_ASKS} times. Decide with what you have, or the lead calls room_checkpoint.`);
+    if (!byUser && (run.asks || 0) >= MAX_ASKS) throw new Error(`this run already called advisors ${MAX_ASKS} times. Decide with what you have.`);
     const list = listDiscussions(root);
     const d = discussion ? findDiscussion(list, discussion) : null;
     const t = task ? listTasks(root).find((x) => x.id === Number(task)) : null;
@@ -701,65 +682,37 @@ export function finishAsk(root, name, by, { discussion, task, answer = '', error
     : { from: name, ...(thread ? { broadcast: true, thread } : { to }), text: text || '(empty answer)' });
 }
 
-// ---------- runs: stop now and then and ask the user ----------
+// ---------- runs: one job, from the first plan to the report ----------
 
-/** { n, state: idle|running|paused|finishing, started, rounds, stuck } */
+/** { n, state: idle|running, started, rounds, stuck, asks } */
 export function getRun(root) { return { n: 0, state: 'idle', rounds: 0, stuck: 0, ...readJSON(f(root, 'run.json'), {}) }; }
+
+/** How much is still to do: unfinished tasks, open discussions, and a plan nobody has turned into tasks yet. */
+export function workLeft(root) {
+  const tasks = listTasks(root), talks = listDiscussions(root);
+  const plan = talks.filter((d) => d.kind === 'plan' || d.kind === 'invent').at(-1);
+  const unplanned = plan?.status === 'decided' && !tasks.some((t) => t.discussion === plan.id) ? 1 : 0;
+  return tasks.filter((t) => t.status !== 'done').length + talks.filter((d) => d.status === 'open').length + unplanned;
+}
 
 /** Why no new round may start, or '' when it may. */
 export function runLimit(root) {
-  const run = getRun(root);
-  if (run.state !== 'running') return '';
-  if (run.stuck >= 2) return 'Two rounds in a row brought nothing new.';
-  if (run.rounds >= MAX_ROUNDS) return `This run had its ${MAX_ROUNDS} rounds.`;
-  if (Date.now() - Date.parse(run.started) >= MAX_RUN_MS) return `This run has taken ${Math.round(MAX_RUN_MS / 60_000)} minutes.`;
-  return '';
+  return getRun(root).stuck >= 2 ? 'Two rounds in a row brought nothing new.' : '';
 }
 
-function checkRun(root) {
-  const { state } = getRun(root);
-  if (state === 'paused') throw new Error('the room is paused until the user decides. Call room_wait. If the user answered you directly, pass it on with room_checkpoint (action resume).');
-  if (state === 'finishing') throw new Error('the user wants to finish: no new work. Post the final report and call room_leave. Only if the user gave a new goal since, pass it on with room_checkpoint (action resume).');
-}
-
-export function pauseRun(root, by, summary) {
+/** The job is over: keep the report where the user can read it. Nobody is asked anything. */
+export function reportRun(root, by, report) {
   const name = normalizeName(by);
-  const text = substance(summary, 'the summary');
-  if (text.length > 1800 || text.split('\n').filter((l) => l.trim()).length > 12) throw new Error('too long for the user: at most 10 short lines in plain words');
+  const text = substance(report, 'the report');
   return withLock(root, () => {
-    const run = getRun(root), lead = getLead(root);
-    if (run.state === 'paused') throw new Error('the room is already paused; call room_wait');
-    if (lead && lead !== name && peers(root, name).includes(lead)) throw new Error(`the lead (${lead}) writes the checkpoint`);
-    const next = { ...run, n: run.n + 1, state: 'paused', paused: new Date().toISOString() };
-    writeJSON(f(root, 'run.json'), next);
-    return { ...next, text };
+    const lead = getLead(root);
+    if (lead && lead !== name && peers(root, name).includes(lead)) throw new Error(`the lead (${lead}) writes the report`);
+    const n = getRun(root).n + 1;
+    fs.writeFileSync(path.join(brainDir(root), 'REPORT.md'), `${text}\n`);
+    writeJSON(f(root, 'run.json'), { n, state: 'idle' });
+    return { n, text };
   });
 }
-
-const RESUME = {
-  continue: () => `Continue the way you were going: another ${MAX_ROUNDS} rounds at most.`,
-  redirect: (t) => t,
-  finish: () => 'Finish now. The lead posts a final report in plain words; then everyone leaves the room.',
-};
-
-/** The user's answer to a checkpoint. */
-export function resumeRun(root, by, { choice, text = '' }) {
-  if (!Object.hasOwn(RESUME, choice)) throw new Error('choice must be one of: continue, redirect, finish');
-  const extra = String(text).trim();
-  if (choice === 'redirect' && !extra) throw new Error('say what should change');
-  const run = withLock(root, () => {
-    const cur = getRun(root);
-    if (cur.state !== 'paused' && !(cur.state === 'finishing' && choice !== 'finish')) throw new Error('the room is not paused');
-    const next = { n: cur.n, state: choice === 'finish' ? 'finishing' : 'running', started: new Date().toISOString(), rounds: 0, stuck: 0 };
-    writeJSON(f(root, 'run.json'), next);
-    return next;
-  });
-  const body = RESUME[choice](extra) + (choice !== 'redirect' && extra ? `\n${extra}` : '');
-  post(root, { from: by, broadcast: true, thread: `${choice} #${run.n}`, text: body });
-  return run;
-}
-
-// ---------- starting over ----------
 
 /**
  * Empty the room for a fresh start: messages, tasks, discussions and the run.

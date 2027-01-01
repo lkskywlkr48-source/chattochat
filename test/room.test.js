@@ -419,7 +419,7 @@ test('a waiting agent stays while another is in the middle of a long task', () =
   assert.equal(store.shouldLeave(dir, 'opus'), true);
 });
 
-test('after three rounds the room stops until the user decides', async () => {
+test('rounds have no limit and the job ends with a report', async () => {
   const dir = tmpProject(); const opus = mcpClient(dir);
   const text = 'A complete sentence with enough words to count.';
   const plan = { kind: 'plan', topic: 'x', view: text, done_when: text };
@@ -429,46 +429,28 @@ test('after three rounds the room stops until the user decides', async () => {
     await opus.tool('room_discuss', plan);
     assert.match((await opus.tool('room_discuss', plan)).text, /learned/);
     const next = { ...plan, learned: text, progress: true };
-    await opus.tool('room_discuss', next); await opus.tool('room_discuss', next);
-    assert.match((await opus.tool('room_discuss', next)).text, /had its 3 rounds.*room_checkpoint/);
+    // No limit on the number of rounds.
+    for (let i = 0; i < 4; i++) assert.match((await opus.tool('room_discuss', next)).text, /is open/);
 
-    assert.match((await opus.tool('room_checkpoint', { summary: 'line of words here\n'.repeat(20) })).text, /too long/);
-    assert.match((await opus.tool('room_checkpoint', { summary: text })).text, /paused/);
+    // The job ends with a report; the room is not held for an answer.
+    assert.match((await opus.tool('room_report', { report: text })).text, /REPORT\.md/);
+    assert.equal(fs.readFileSync(path.join(dir, '.brain', 'REPORT.md'), 'utf8'), `${text}\n`);
     assert.ok(store.readMessages(dir).at(-1).to.includes('user'));
-    for (const k of ['help', 'plan']) assert.match((await opus.tool('room_discuss', { ...next, kind: k })).text, /paused until the user decides/);
-    assert.match((await opus.tool('room_task_add', { title: 't' })).text, /paused until/);
-
-    assert.throws(() => panel.act(dir, 'resume', { choice: 'redirect', text: ' ' }), /what should change/);
-    panel.act(dir, 'resume', { choice: 'continue' });
-    assert.throws(() => panel.act(dir, 'resume', { choice: 'continue' }), /not paused/);
-    assert.match((await opus.tool('room_discuss', plan)).text, /is open/);
-
-    await opus.tool('room_checkpoint', { summary: text });
-    await opus.tool('room_resume', { choice: 'finish', user_said: 'bitir' });
-    assert.match((await opus.tool('room_status')).text, /wants to finish.*room_leave/);
-    assert.match((await opus.tool('room_discuss', plan)).text, /wants to finish/);
-    await opus.tool('room_leave');
-    await opus.tool('room_join', { project_dir: dir, name: 'opus', model: 'o' });
     assert.match((await opus.tool('room_discuss', plan)).text, /is open/);
   } finally { opus.close(); }
 });
 
-test('a run also ends after 45 minutes or two rounds that taught nothing', () => {
+test('two rounds that taught nothing end the run with a report, never a pause', () => {
   const dir = tmpProject();
   const text = 'A complete sentence with enough words to count.';
   const plan = { kind: 'plan', topic: 'x', view: text, done_when: text, learned: text, progress: false };
-  const file = path.join(dir, '.brain', 'room', 'run.json');
   store.join(dir, 'opus');
   store.openDiscussion(dir, 'opus', plan); store.openDiscussion(dir, 'opus', plan);
-  assert.throws(() => store.openDiscussion(dir, 'opus', plan), /nothing new/);
-  assert.match(store.pendingFor(dir, 'opus').join(), /room_checkpoint/);
-  fs.writeFileSync(file, JSON.stringify({ n: 0, state: 'running', rounds: 1, stuck: 0, started: new Date(Date.now() - 46 * 60_000).toISOString() }));
-  assert.match(store.pendingFor(dir, 'opus').join(), /45 minutes.*room_checkpoint/);
-
-  // A paused room stays paused when the agents come back later.
-  store.pauseRun(dir, 'opus', text);
-  store.leave(dir, 'opus'); store.join(dir, 'opus');
-  assert.equal(store.getRun(dir).state, 'paused');
+  assert.throws(() => store.openDiscussion(dir, 'opus', plan), /room_report/);
+  assert.match(store.pendingFor(dir, 'opus').join(), /room_report/);
+  store.reportRun(dir, 'opus', text);
+  assert.equal(store.getRun(dir).state, 'idle');
+  store.openDiscussion(dir, 'opus', plan);
 });
 
 test('clearing the room starts afresh, keeps the memory and archives the old chat', async () => {
@@ -479,7 +461,7 @@ test('clearing the room starts afresh, keeps the memory and archives the old cha
     store.join(dir, 'gemini'); store.leave(dir, 'gemini');
     await opus.tool('room_join', { project_dir: dir, name: 'opus', model: 'o' });
     await opus.tool('room_discuss', { kind: 'plan', topic: 'x', view: text, done_when: text });
-    await opus.tool('room_checkpoint', { summary: text });
+    await opus.tool('room_report', { report: text });
     panel.act(dir, 'task', { title: 'old work' });
     await opus.tool('room_inbox');
     const before = store.readMessages(dir).at(-1).n;
@@ -643,7 +625,7 @@ test('API models: saved privately, called with the files asked for, never with s
   } finally { server.close(); process.env.CHATTOCHAT_ADVISORS = 'off'; fs.rmSync(providers.configFile(), { force: true }); }
 });
 
-test('objecting to the lead: work waits for an answer, a second objection goes to the user', () => {
+test('objecting to the lead: work waits for an answer, then the decision stands', () => {
   const dir = tmpProject();
   store.join(dir, 'opus'); store.join(dir, 'gemini');
   const d = store.openDiscussion(dir, 'opus', { kind: 'idea', topic: 'Which database', view: 'I would take SQLite because it needs no server at all.' });
@@ -655,9 +637,7 @@ test('objecting to the lead: work waits for an answer, a second objection goes t
   assert.throws(() => store.answerObjection(dir, 'gemini', { id: d.id, view: 'I answer my own objection right here.' }), /answers objections/);
   store.answerObjection(dir, 'opus', { id: d.id, view: 'There is only one server in this project.' });
   assert.equal(store.addTask(dir, 'opus', { title: 'Schema', discussion: d.id }).id, 1);
-  const again = store.object(dir, 'gemini', { id: d.id, view: 'The plan says a second server comes next month.' });
-  assert.equal(again.escalated, true);
-  assert.equal(store.getRun(dir).state, 'paused');
+  assert.throws(() => store.object(dir, 'gemini', { id: d.id, view: 'The plan says a second server comes next month.' }), /decision stands/);
 });
 
 test('the user asks a model directly, and only the lead is told', async () => {

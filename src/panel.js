@@ -23,7 +23,7 @@ export function snapshot(root, after = 0) {
     root, project: path.basename(root), ready: fs.existsSync(store.brainDir(root)), messages,
     members: store.listMembers(root), lead: store.getLead(root),
     tasks: store.listTasks(root), locks: store.listLocks(root),
-    run: { ...store.getRun(root), max: store.MAX_ROUNDS },
+    run: store.getRun(root),
     state: store.readBrainFile(root, 'STATE.md', 20000),
     advisors: available(),
   };
@@ -39,8 +39,6 @@ export function act(root, action, body = {}) {
       return store.addTask(root, 'user', body);
     case 'task/update':
       return store.updateTask(root, 'user', body.id, body);
-    case 'resume':
-      return store.resumeRun(root, 'user', body);
     case 'clear':
       return store.clearRoom(root);
     case 'lead': {

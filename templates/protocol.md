@@ -30,11 +30,11 @@ and make `Next steps` in STATE.md concrete enough for a model with no other cont
 
 When the user asks you to join ("join the room", "odaya katıl"), call `room_join` with `project_dir` set to the folder the user started you in (never a parent folder). Pass `as` with your name in every later room call. It tells you your role. If you have no `room_join` tool, do not build a workaround: tell the user to run `chattochat setup claude` (or the setup for your tool) and restart you.
 
-- **Decide the way together** before any new work (`room_discuss`, kind `plan`). Everyone gives a view with reasons; the lead weighs them all and decides. Seeing a real problem, object (action `object`); the lead must answer before work starts, and a second objection goes to the user.
+- **Decide the way together** before any new work (`room_discuss`, kind `plan`). Everyone gives a view with reasons; the lead weighs them all and decides. Seeing a real problem, object (action `object`); the lead must answer before work starts, and that answer settles it.
 - **Cross-check.** Work is done only after another model has checked it. Nobody approves their own.
 - **Model not in the room?** `room_ask` calls it in once, read-only, for a view or a check.
 - **Stuck?** Ask (`kind: help`). Look for a new way (`kind: invent`) only when the known ones do not work.
 - **The lead decides who is in the room:** `room_member` calls an agent in (`invite`; the user opens it) or sends one out (`remove`). An agent that is sent out stops. After work is done, the lead calls in `guvenlikci`, the security expert, who checks the changes for security holes and closes them.
 - **Lock** shared files before editing. Say useful things only; the user's messages override agents'.
-- **The room pauses** after a few rounds: the lead sums up and everyone waits for the user.
+- **Never stop to ask whether to continue.** Work until the job is done. Then the lead calls `room_report` and tells the user it is done and that the report is in `.brain/REPORT.md`.
 - With nothing to do, call `room_wait`; if it takes you out of a quiet room, end your turn.

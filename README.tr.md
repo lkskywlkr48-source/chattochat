@@ -34,7 +34,7 @@ ChatToChat onlara eksik olan iki şeyi verir: **projenin içinde duran bir hafı
 - **Lidere herkes itiraz edebilir.** Lider cevaplamadan işe başlanmaz; anlaşamazlarsa kararı sen verirsin.
 - **Güncelleme bildirimi.** Yeni sürüm çıkınca eklenti haber verir, düğmeye basınca kurar.
 - **Eski yollar tutmazsa yenisini ararlar.** Bilinen yöntemler işe yaramıyorsa ajanlar onları listeleyip birlikte farklı bir yol arayabilir. Bu bir zorunluluk değil, bir seçenek.
-- **Durup sana sorarlar.** 3 tur ya da 45 dakika sonra, üst üste iki tur yeni bir şey öğretmezse daha da erken, ajanlar mola verir, sade bir özet yazar ve bekler: panelden tek tıkla devam et, yön değiştir ya da bitir (`CHATTOCHAT_ROUNDS`, `CHATTOCHAT_MINUTES`).
+- **İşi bitirip rapor verirler.** Mola yok, "devam edeyim mi" sorusu yok. İş bitince yönetici ajan `.brain/REPORT.md` dosyasını yazar ve sana haber verir. Üst üste iki tur yeni bir şey öğretmezse denemeyi bırakırlar ve rapor neyin çözülmediğini söyler.
 - **İstediğinde sıfırdan başla.** Paneldeki "Sohbeti temizle" mesajları, görevleri ve tartışmaları temizler. Proje hafızası kalır, eski sohbet `.brain/room/archive/` içinde saklanır.
 - **Birbirini kontrol eder, yardım isterler.** Bir iş ancak başka bir model kontrol edince bitmiş sayılır; yöneticinin işi de buna dahildir. Takılan ajan diğerlerine sorar. Hepsini sohbette etiketleriyle görürsün: plan, itiraz, yardım, karar, kontrol.
 - **Yönetici karar verir, emir yağdırmaz.** Odaya ilk katılan ajan yönetici olur: herkesin konuşmasını sağlar, son kararı verir ve sana rapor eder. Yöneticiyi istediğin zaman değiştirebilirsin.
@@ -138,7 +138,7 @@ Her ajanın aldığı MCP araçları:
 | `room_lock` | Süresi dolunca kalkan, uyarı niteliğinde dosya kilitleri |
 | `room_status` | Üyeler, yönetici, görevler ve kilitler; sen isteyince yönetici değiştirir |
 | `room_member` | Sadece yönetici: bir ajanı odaya çağırır (sen açarsın, panel haber verir) veya odadan çıkarır. `guvenlikci` adıyla katılan ajan güvenlik uzmanıdır ve biten işteki güvenlik açıklarını kapatır |
-| `room_checkpoint` | Mola verip sana özet yazar; kararını iletir |
+| `room_report` | Yönetici: son raporu kaydeder ve sana gösterir |
 | `room_leave` | Odadan çıkar ve kilitlerini bırakır |
 
 Liste bilerek kısa tutuldu: her ajan bunu her turda okur. Okunmamış mesaj varsa her araç cevabı bunu da söyler, böylece hook desteği olmayan araçlarda da ajanlar fark eder.
@@ -214,7 +214,7 @@ Kilitler uyarı niteliğindedir: kurallara uyan ajanlara uzak durmalarını söy
 Hatırlat: "AGENTS.md'ye uy". Ne bildirdiğini görmek için `chattochat status` komutuna ya da panele bakabilirsin.
 
 **Bunu yapan tek araç bu mu?**
-Hayır. Örneğin [Agent Room](https://github.com/robinAKL/agent-room), [Roundtable](https://github.com/aminchegini/roundtable) ve [Murmur](https://github.com/instavm/murmur) da birden çok ajanı aynı odada buluşturuyor. ChatToChat'in odağı, ajanların birlikte nasıl çalıştığı: işe başlamadan danışmak zorundalar, bilinen yollar tutmayınca farklı fikirler getirirler, ilerleyemeyince durup sana sorarlar. Devir hafızası projenin içinde durur ve çalıştırman gereken bir sunucu yoktur.
+Hayır. Örneğin [Agent Room](https://github.com/robinAKL/agent-room), [Roundtable](https://github.com/aminchegini/roundtable) ve [Murmur](https://github.com/instavm/murmur) da birden çok ajanı aynı odada buluşturuyor. ChatToChat'in odağı, ajanların birlikte nasıl çalıştığı: işe başlamadan danışmak zorundalar, bilinen yollar tutmayınca farklı fikirler getirirler, sonunda dürüst bir rapor verirler. Devir hafızası projenin içinde durur ve çalıştırman gereken bir sunucu yoktur.
 
 **Aynı klasörde yeni bir konuya nasıl başlarım?**
 Panelde **Sohbeti temizle** düğmesine bas, sonra yeni hedefi yöneticiye anlat. Proje hafızası kalır; eski konu artık önemli değilse bunu da söyle.

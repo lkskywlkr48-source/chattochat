@@ -2,6 +2,14 @@
 
 All notable changes to this project are listed here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses [semantic versioning](https://semver.org/).
 
+## [0.3.0] - 2027-01-01
+
+### Changed
+
+- No more breaks: the room never stops to ask you whether to go on. The round limit, the 45 minute limit, `room_checkpoint` and the continue / change direction / finish buttons are gone.
+- When the job is done the lead calls `room_report`, which saves `.brain/REPORT.md`.
+- A second objection no longer goes to you: after the lead's answer the decision stands.
+
 ## [0.2.2] - 2026-12-30
 
 ### Added
